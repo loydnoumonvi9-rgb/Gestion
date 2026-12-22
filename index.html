@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestion — SaaS PWA Comptabilité & Facturation (FCFA)</title>
+  <meta name="theme-color" content="#1d63ed" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- ÉCRAN 1 : LOGIN -->
+  <section id="loginView" class="login-shell">
+    <div class="login-left">
+      <div>
+        <div class="brand-row">
+          <div class="brand-badge">G</div>
+          <span>Gestion SaaS Togo</span>
+        </div>
+        <h2 style="font-size:2rem;margin-top:34px;line-height:1.2;">Votre gestion &amp; comptabilité SYSCOHADA en FCFA.</h2>
+        <ul class="login-features">
+          <li><strong>Multi-entreprises isolées :</strong> Packs 5 000, 15 000 ou 25 000 FCFA / mois.</li>
+          <li><strong>Rôles dédiés :</strong> Patron, Comptable, Magasinier, Caissier.</li>
+          <li><strong>TVA 18 % &amp; Mobile Money :</strong> Flooz, T-Money, Espèces, Virement.</li>
+        </ul>
+      </div>
+      <div class="login-preview">
+        <div><strong>SYSCOHADA</strong><br><small>Journal équilibré</small></div>
+        <div><strong>Stock &amp; BL</strong><br><small>Sortie auto</small></div>
+        <div><strong>PWA</strong><br><small>Mode hors-ligne</small></div>
+      </div>
+    </div>
+
+    <div class="login-right">
+      <div class="login-box">
+        <div class="brand-row" style="margin-bottom:18px;">
+          <div class="brand-badge">G</div>
+          <span style="color:var(--navy);">Gestion</span>
+        </div>
+        <h1>Bon retour</h1>
+        <p class="sub">Connectez-vous avec votre email et mot de passe.</p>
+
+        <form id="loginForm">
+          <div class="field">
+            <label for="loginEmail">Adresse e-mail</label>
+            <input type="email" id="loginEmail" required placeholder="nom@entreprise.tg" />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Mot de passe</label>
+            <input type="password" id="loginPassword" required placeholder="••••••••" />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Se connecter →</button>
+        </form>
+
+        <button id="installBtnLogin" class="btn btn-outline hidden" style="width:100%;justify-content:center;margin-top:12px;">
+          ⬇ Installer Gestion
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SHELL APPLICATION -->
+  <div id="appShell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand-row">
+          <div class="brand-badge">G</div>
+          <span>Gestion</span>
+        </div>
+        <div id="companyBadge" class="sidebar-tag">Chargement...</div>
+      </div>
+      <nav id="navList" class="nav-list"></nav>
+      <div class="sidebar-foot">
+        <div id="userInfoName" style="font-weight:700;">—</div>
+        <div id="userInfoRole" style="opacity:0.8;margin-bottom:8px;">—</div>
+        <button id="logoutBtn" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;">Déconnexion</button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="burgerBtn" class="burger">☰</button>
+          <strong id="topbarTitle">Tableau de bord</strong>
+        </div>
+        <div class="topbar-right">
+          <span id="topbarCompany" class="badge badge-info">FCFA</span>
+          <button id="installBtnTop" class="btn btn-primary btn-sm hidden">⬇ Installer Gestion</button>
+        </div>
+      </header>
+      <main id="content" class="content"></main>
+    </div>
+  </div>
+
+  <!-- MODALE DYNAMIQUE -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalBox" class="modal"></div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
