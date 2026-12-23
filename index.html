@@ -1,98 +1,99 @@
 <!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestion</title>
-  <meta name="theme-color" content="#1d63ed" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./style.css" />
-</head>
-<body>
-  <section id="loginView" class="login-shell">
-    <div class="login-left">
-      <div class="brand-row">
-        <div class="brand-badge">G</div>
-        <span>Gestion</span>
-      </div>
-      <div class="login-hero">
-        <h2>Gestion</h2>
-        <p>Pilotage, départements, stock, facturation et comptabilité.</p>
-      </div>
-      <div class="login-card-preview">
-        <div class="preview-stat"><strong>FCFA</strong><small>Devise locale</small></div>
-        <div class="preview-stat"><strong>3 pôles</strong><small>Flux synchronisé</small></div>
-        <div class="preview-stat"><strong>PWA</strong><small>Accès direct</small></div>
-      </div>
-    </div>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestion</title>
+<style>
+*{box-sizing:border-box;font-family:Arial}body{margin:0;background:#eef3f9;color:#122}
+.card{max-width:420px;margin:50px auto;background:#fff;padding:28px;border-radius:16px;box-shadow:0 10px 30px #0002}
+input,select,button{width:100%;padding:13px;margin:7px 0;border:1px solid #ddd;border-radius:10px}
+button{background:#0b5ed7;color:#fff;border:0;font-weight:bold;cursor:pointer}
+.top{background:#0b2a5b;color:#fff;padding:15px 20px;display:flex;justify-content:space-between;align-items:center}
+.top button{width:auto;background:#fff;color:#0b2a5b}
+.wrap{max-width:1100px;margin:20px auto;padding:0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.box{background:#fff;padding:18px;border-radius:14px;margin:14px 0}
+table{width:100%;background:#fff;border-collapse:collapse;border-radius:14px;overflow:hidden}
+td,th{padding:11px;border-bottom:1px solid #eee;text-align:left}td button{width:auto;padding:7px 10px;margin:2px}
+.rouge{background:#dc3545}.vert{background:#198754}.gris{background:#6c757d}
+</style></head><body><div id="app">Chargement...</div>
 
-    <div class="login-right">
-      <div class="login-box">
-        <div class="brand-row" style="margin-bottom:20px;">
-          <div class="brand-badge">G</div>
-          <span style="color:var(--navy);">Gestion</span>
-        </div>
-        <h1>Connexion</h1>
-        <p class="sub">Accédez à votre espace.</p>
-        <div id="loginError" class="alert-err hidden"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,setDoc,addDoc,getDoc,getDocs,updateDoc,deleteDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-        <form id="loginForm">
-          <div class="field">
-            <label for="loginEmail">Adresse e-mail</label>
-            <input type="email" id="loginEmail" required autocomplete="email" />
-          </div>
-          <div class="field">
-            <label for="loginPassword">Mot de passe</label>
-            <input type="password" id="loginPassword" required autocomplete="current-password" />
-          </div>
-          <button id="loginSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Se connecter</button>
-        </form>
+const firebaseConfig={apiKey:"AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",authDomain:"gestion-cc98a.firebaseapp.com",projectId:"gestion-cc98a",storageBucket:"gestion-cc98a.firebasestorage.app",messagingSenderId:"6026922386",appId:"1:6026922386:web:c675870520c2854921194b"};
+const SUPER_ADMIN_UID="qdb9tzFnM6Xd78BLWfzC8o0jj9D2";
+const appFb=initializeApp(firebaseConfig);
+const auth=getAuth(appFb), db=getFirestore(appFb);
+const $=id=>document.getElementById(id);
+let entreprises=[];
 
-        <button id="installBtnLogin" type="button" class="btn btn-outline hidden" style="width:100%;justify-content:center;margin-top:12px;">
-          Installer Gestion
-        </button>
-      </div>
-    </div>
-  </section>
+function loginPage(){
+ $("app").innerHTML=`<div class="card"><h1 style="text-align:center;color:#0b5ed7">Gestion</h1>
+ <p style="text-align:center">Commercial • Magasin • Comptabilité</p>
+ <input id="email" placeholder="Email"><input id="pass" type="password" placeholder="Mot de passe">
+ <button id="btnLogin">Se connecter</button></div>`;
+ $("btnLogin").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value)}catch(e){alert("Connexion refusée : "+e.message)}};
+}
 
-  <div id="appShell" class="app-shell hidden">
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-head">
-        <div class="brand-row">
-          <div class="brand-badge">G</div>
-          <span>Gestion</span>
-        </div>
-        <div id="companyBadge" class="sidebar-tag">Gestion</div>
-      </div>
-      <nav id="navList" class="nav-list"></nav>
-      <div class="sidebar-foot">
-        <div id="userInfoName" style="font-weight:700;">—</div>
-        <div id="userInfoRole" style="opacity:0.8;">—</div>
-        <button id="credsBtn" type="button" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;">Modifier mes identifiants</button>
-        <button id="logoutBtn" type="button" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;">Déconnexion</button>
-      </div>
-    </aside>
+async function superAdmin(){
+ const snap=await getDocs(collection(db,"entreprises"));
+ entreprises=snap.docs.map(d=>({id:d.id,...d.data()}));
+ $("app").innerHTML=`<div class="top"><b>Gestion - Super Admin</b><button id="out">Déconnexion</button></div>
+ <div class="wrap"><div class="grid">
+ <div class="box"><h2>${entreprises.length}</h2>Entreprises clientes</div>
+ <div class="box"><h2>${entreprises.filter(e=>e.statut=="active").length}</h2>Actives</div>
+ <div class="box"><h2>${entreprises.filter(e=>e.statut=="active").reduce((s,e)=>s+Number(e.prix||0),0).toLocaleString()} F</h2>Revenu / mois</div></div>
+ <div class="box"><h3>Créer une entreprise / boutique</h3>
+ <input id="nom" placeholder="Nom entreprise">
+ <input id="nomPatron" placeholder="Nom du patron">
+ <input id="emailPatron" placeholder="Email du patron">
+ <input id="passPatron" placeholder="Mot de passe du patron">
+ <select id="prix"><option value="5000">Boutique - 5 000 F/mois</option>
+ <option value="15000">PME - 15 000 F/mois</option><option value="25000">Pro - 25 000 F/mois</option></select>
+ <button id="creer">Créer l'entreprise</button></div>
+ <table><tr><th>Entreprise</th><th>Patron</th><th>Pack</th><th>Statut</th><th>Actions</th></tr>
+ ${entreprises.map(e=>`<tr><td>${e.nom}</td><td>${e.emailPatron}</td><td>${Number(e.prix).toLocaleString()} F</td><td>${e.statut}</td>
+ <td>${e.statut=="active"?`<button class="gris" data-bloquer="${e.id}">Bloquer</button>`:`<button class="vert" data-activer="${e.id}">Réactiver</button>`}
+ <button class="rouge" data-supprimer="${e.id}">Supprimer</button></td></tr>`).join("")}</table></div>`;
+ $("out").onclick=()=>signOut(auth);
+ $("creer").onclick=creerEntreprise;
+ document.querySelectorAll("[data-bloquer]").forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,"entreprises",b.dataset.bloquer),{statut:"bloquee"});superAdmin()});
+ document.querySelectorAll("[data-activer]").forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,"entreprises",b.dataset.activer),{statut:"active"});superAdmin()});
+ document.querySelectorAll("[data-supprimer]").forEach(b=>b.onclick=async()=>{if(confirm("Supprimer définitivement cette entreprise ?")){await deleteDoc(doc(db,"entreprises",b.dataset.supprimer));superAdmin()}});
+}
 
-    <div class="main-col">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button id="burgerBtn" type="button" class="burger">☰</button>
-          <strong id="topbarTitle">Gestion</strong>
-        </div>
-        <div class="topbar-right">
-          <span id="topbarCompany" class="badge badge-info">FCFA</span>
-          <button id="installBtnTop" type="button" class="btn btn-primary btn-sm hidden">Installer Gestion</button>
-        </div>
-      </header>
-      <main id="content" class="content"></main>
-    </div>
-  </div>
+async function creerEntreprise(){
+ const nom=$("nom").value.trim(),nomPatron=$("nomPatron").value.trim(),email=$("emailPatron").value.trim(),pass=$("passPatron").value,prix=Number($("prix").value);
+ if(!nom||!email||pass.length<6)return alert("Remplis tout, mot de passe 6 caractères minimum");
+ try{
+  // 2e connexion Firebase pour créer le patron sans te déconnecter, toi Super Admin
+  const app2=initializeApp(firebaseConfig,"creation-"+Date.now());
+  const auth2=getAuth(app2);
+  const cred=await createUserWithEmailAndPassword(auth2,email,pass);
+  const ref=await addDoc(collection(db,"entreprises"),{nom,nomPatron,emailPatron:email,patronUid:cred.user.uid,prix,statut:"active",createdAt:serverTimestamp()});
+  await setDoc(doc(db,"utilisateurs",cred.user.uid),{nom:nomPatron,email,role:"patron",entrepriseId:ref.id,departement:"Direction",createdAt:serverTimestamp()});
+  await signOut(auth2);
+  alert("Entreprise créée. Donne au patron : "+email+" / "+pass);
+  superAdmin();
+ }catch(e){alert("Erreur : "+e.message)}
+}
 
-  <div id="modalBackdrop" class="modal-backdrop hidden">
-    <div id="modalBox" class="modal"></div>
-  </div>
-  <div id="toast" class="toast hidden"></div>
+async function patronPage(user){
+ const profil=await getDoc(doc(db,"utilisateurs",user.uid));
+ if(!profil.exists())return $("app").innerHTML=`<div class="card">Profil introuvable. Contacte l'administrateur.<button onclick="location.reload()">Retour</button></div>`;
+ const p=profil.data();
+ const ent=await getDoc(doc(db,"entreprises",p.entrepriseId));
+ if(!ent.exists()||ent.data().statut!="active"){await signOut(auth);return alert("Entreprise bloquée ou supprimée. Contacte Gestion.")}
+ $("app").innerHTML=`<div class="top"><b>Gestion - ${ent.data().nom}</b><button id="out">Déconnexion</button></div>
+ <div class="wrap"><h2>Bonjour ${p.nom} (${p.role})</h2>
+ <div class="box">Étape suivante : départements, commercial, magasinier, comptable.</div></div>`;
+ $("out").onclick=()=>signOut(auth);
+}
 
-  <script type="module" src="./app.js"></script>
-</body>
-</html>
+onAuthStateChanged(auth,user=>{
+ if(!user)return loginPage();
+ if(user.uid===SUPER_ADMIN_UID)superAdmin(); else patronPage(user);
+});
+</script></body></html>
