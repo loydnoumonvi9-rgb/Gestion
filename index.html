@@ -1,133 +1,220 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Gestion</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestion</title><link rel="manifest" href="manifest.json">
 <style>
 *{box-sizing:border-box;font-family:Arial}body{margin:0;background:#eef3f9;color:#122}
 .card{max-width:420px;margin:50px auto;background:#fff;padding:28px;border-radius:16px;box-shadow:0 10px 30px #0002}
-input,select,button{width:100%;padding:13px;margin:7px 0;border:1px solid #ddd;border-radius:10px}
+input,select,button{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px}
 button{background:#0b5ed7;color:#fff;border:0;font-weight:bold;cursor:pointer}
-.top{background:#0b2a5b;color:#fff;padding:15px 20px;display:flex;justify-content:space-between;align-items:center}
-.top button{width:auto;background:#fff;color:#0b2a5b}.wrap{max-width:1100px;margin:20px auto;padding:0 14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.box{background:#fff;padding:18px;border-radius:14px;margin:14px 0}
-table{width:100%;background:#fff;border-collapse:collapse}td,th{padding:11px;border-bottom:1px solid #eee;text-align:left}
-td button{width:auto;padding:7px 10px}.rouge{background:#dc3545}.vert{background:#198754}.gris{background:#6c757d}
-</style></head><body><div id="app">Chargement...</div>
+.top{background:#0b2a5b;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
+.top button{width:auto;background:#fff;color:#0b2a5b;margin:2px}
+.wrap{max-width:1150px;margin:18px auto;padding:0 13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
+.box{background:#fff;padding:17px;border-radius:14px;margin:13px 0}
+table{width:100%;background:#fff;border-collapse:collapse;margin:10px 0}
+td,th{padding:10px;border-bottom:1px solid #eee;text-align:left;font-size:14px}
+td button{width:auto;padding:7px 9px}.rouge{background:#dc3545}.vert{background:#198754}.gris{background:#6c757d}
+#installer{display:none;background:#198754}
+</style></head><body>
+<button id="installer">📲 Installer Gestion sur mon téléphone</button>
+<div id="app">Chargement...</div>
+
+<script>
+// PWA : installer au premier clic, plus jamais après installation
+let invite=null;
+const dejaInstalle=localStorage.getItem('gestion_installee')=='oui'||window.matchMedia('(display-mode: standalone)').matches;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;if(!dejaInstalle)document.getElementById('installer').style.display='block'});
+document.getElementById('installer').onclick=async()=>{if(invite){invite.prompt();const r=await invite.userChoice;if(r.outcome=='accepted'){localStorage.setItem('gestion_installee','oui');document.getElementById('installer').style.display='none'}}};
+window.addEventListener('appinstalled',()=>{localStorage.setItem('gestion_installee','oui');document.getElementById('installer').style.display='none'});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,setDoc,addDoc,getDoc,getDocs,updateDoc,deleteDoc,query,where,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-const firebaseConfig={apiKey:"AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",authDomain:"gestion-cc98a.firebaseapp.com",projectId:"gestion-cc98a",storageBucket:"gestion-cc98a.firebasestorage.app",messagingSenderId:"6026922386",appId:"1:6026922386:web:c675870520c2854921194b"};
-const SUPER_ADMIN_UID="qdb9tzFnM6Xd78BLWfzC8o0jj9D2";
-const appFb=initializeApp(firebaseConfig),auth=getAuth(appFb),db=getFirestore(appFb);
-const $=id=>document.getElementById(id);
-let profil=null,entreprise=null,entreprises=[],departements=[],employes=[];
+import {getFirestore,collection,doc,setDoc,addDoc,getDoc,getDocs,updateDoc,deleteDoc,query,where,increment,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-function loginPage(){$("app").innerHTML=`<div class="card"><h1 style="text-align:center;color:#0b5ed7">Gestion</h1>
+const firebaseConfig={apiKey:"AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",authDomain:"gestion-cc98a.firebaseapp.com",projectId:"gestion-cc98a",storageBucket:"gestion-cc98a.firebasestorage.app",messagingSenderId:"6026922386",appId:"1:6026922386:web:c675870520c2854921194b"};
+const ADMIN="qdb9tzFnM6Xd78BLWfzC8o0jj9D2";
+const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
+const $=i=>document.getElementById(i), F=n=>Number(n||0).toLocaleString()+' F';
+let profil=null,entreprise=null,D={};
+const col=n=>collection(db,"entreprises",profil.entrepriseId,n);
+const ref=(n,id)=>doc(db,"entreprises",profil.entrepriseId,n,id);
+
+function login(){$("app").innerHTML=`<div class="card"><h1 style="text-align:center;color:#0b5ed7">Gestion</h1>
 <p style="text-align:center">Commercial • Magasin • Comptabilité</p>
 <input id="email" placeholder="Email"><input id="pass" type="password" placeholder="Mot de passe">
-<button id="btnLogin">Se connecter</button></div>`;
-$("btnLogin").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value)}catch(e){alert("Connexion refusée : "+e.message)}}}
+<button id="b">Se connecter</button></div>`;
+$("b").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value)}catch(e){alert(e.message)}}}
 
 async function creerCompte(email,pass){
- const app2=initializeApp(firebaseConfig,"creation-"+Date.now());
- const auth2=getAuth(app2);
- const cred=await createUserWithEmailAndPassword(auth2,email,pass);
- await signOut(auth2); return cred.user.uid;
+ const a2=initializeApp(firebaseConfig,"c"+Date.now()),au2=getAuth(a2);
+ const c=await createUserWithEmailAndPassword(au2,email,pass);await signOut(au2);return c.user.uid;
 }
+const top=t=>`<div class="top"><b>${t}</b><span><button onclick="location.reload()">Actualiser</button><button id="out">Déconnexion</button></span></div>`;
 
+/* ---------- SUPER ADMIN ---------- */
 async function superAdmin(){
- const snap=await getDocs(collection(db,"entreprises"));
- entreprises=snap.docs.map(d=>({id:d.id,...d.data()}));
- $("app").innerHTML=`<div class="top"><b>Gestion - Super Admin</b><button id="out">Déconnexion</button></div>
- <div class="wrap"><div class="grid">
- <div class="box"><h2>${entreprises.length}</h2>Entreprises</div>
- <div class="box"><h2>${entreprises.filter(e=>e.statut=="active").length}</h2>Actives</div>
- <div class="box"><h2>${entreprises.filter(e=>e.statut=="active").reduce((s,e)=>s+Number(e.prix||0),0).toLocaleString()} F</h2>Revenu / mois</div></div>
+ const s=await getDocs(collection(db,"entreprises")),E=s.docs.map(d=>({id:d.id,...d.data()}));
+ $("app").innerHTML=top("Gestion - Super Admin")+`<div class="wrap">
+ <div class="grid"><div class="box"><h2>${E.length}</h2>Entreprises</div>
+ <div class="box"><h2>${E.filter(e=>e.statut=='active').length}</h2>Actives</div>
+ <div class="box"><h2>${F(E.filter(e=>e.statut=='active').reduce((a,e)=>a+Number(e.prix||0),0))}</h2>Revenu / mois</div></div>
  <div class="box"><h3>Créer une entreprise / boutique</h3>
- <input id="nom" placeholder="Nom entreprise"><input id="nomPatron" placeholder="Nom du patron">
- <input id="emailPatron" placeholder="Email du patron"><input id="passPatron" placeholder="Mot de passe du patron">
- <select id="prix"><option value="5000">Boutique - 5 000 F/mois</option><option value="15000">PME - 15 000 F/mois</option><option value="25000">Pro - 25 000 F/mois</option></select>
- <button id="creer">Créer l'entreprise</button></div>
+ <input id="nom" placeholder="Nom entreprise"><input id="np" placeholder="Nom du patron">
+ <input id="ep" placeholder="Email du patron"><input id="pp" placeholder="Mot de passe du patron">
+ <select id="prix"><option value="5000">Boutique 5 000 F</option><option value="15000">PME 15 000 F</option><option value="25000">Pro 25 000 F</option></select>
+ <button id="creer">Créer</button></div>
  <table><tr><th>Entreprise</th><th>Patron</th><th>Pack</th><th>Statut</th><th>Actions</th></tr>
- ${entreprises.map(e=>`<tr><td>${e.nom}</td><td>${e.emailPatron}</td><td>${Number(e.prix).toLocaleString()} F</td><td>${e.statut}</td>
- <td>${e.statut=="active"?`<button class="gris" data-b="${e.id}">Bloquer</button>`:`<button class="vert" data-a="${e.id}">Réactiver</button>`}
+ ${E.map(e=>`<tr><td>${e.nom}</td><td>${e.emailPatron}</td><td>${F(e.prix)}</td><td>${e.statut}</td><td>
+ ${e.statut=='active'?`<button class="gris" data-b="${e.id}">Bloquer</button>`:`<button class="vert" data-a="${e.id}">Réactiver</button>`}
  <button class="rouge" data-s="${e.id}">Supprimer</button></td></tr>`).join("")}</table></div>`;
  $("out").onclick=()=>signOut(auth);
- $("creer").onclick=async()=>{
-  const nom=$("nom").value.trim(),nomPatron=$("nomPatron").value.trim(),email=$("emailPatron").value.trim(),pass=$("passPatron").value;
-  if(!nom||!email||pass.length<6)return alert("Remplis tout, mot de passe 6 caractères minimum");
-  try{const uid=await creerCompte(email,pass);
-  const ref=await addDoc(collection(db,"entreprises"),{nom,nomPatron,emailPatron:email,patronUid:uid,prix:Number($("prix").value),statut:"active",createdAt:serverTimestamp()});
-  await setDoc(doc(db,"utilisateurs",uid),{nom:nomPatron,email,role:"patron",entrepriseId:ref.id,departement:"Direction",createdAt:serverTimestamp()});
-  alert("Entreprise créée : "+email+" / "+pass);superAdmin()}catch(e){alert(e.message)}};
- document.querySelectorAll("[data-b]").forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,"entreprises",b.dataset.b),{statut:"bloquee"});superAdmin()});
- document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,"entreprises",b.dataset.a),{statut:"active"});superAdmin()});
- document.querySelectorAll("[data-s]").forEach(b=>b.onclick=async()=>{if(confirm("Supprimer définitivement ?")){await deleteDoc(doc(db,"entreprises",b.dataset.s));superAdmin()}});
+ $("creer").onclick=async()=>{try{
+  const uid=await creerCompte($("ep").value.trim(),$("pp").value);
+  const r=await addDoc(collection(db,"entreprises"),{nom:$("nom").value,nomPatron:$("np").value,emailPatron:$("ep").value.trim(),patronUid:uid,prix:Number($("prix").value),statut:"active",createdAt:serverTimestamp()});
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:$("ep").value.trim(),role:"patron",departement:"Direction",entrepriseId:r.id});
+  alert("Entreprise créée");superAdmin()}catch(e){alert(e.message)}};
+ document.querySelectorAll("[data-b]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.b),{statut:"bloquee"});superAdmin()});
+ document.querySelectorAll("[data-a]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.a),{statut:"active"});superAdmin()});
+ document.querySelectorAll("[data-s]").forEach(x=>x.onclick=async()=>{if(confirm("Supprimer définitivement ?")){await deleteDoc(doc(db,"entreprises",x.dataset.s));superAdmin()}});
 }
 
-async function chargerPatron(){
- let s=await getDocs(collection(db,"entreprises",profil.entrepriseId,"departements"));
- departements=s.docs.map(d=>({id:d.id,...d.data()}));
- s=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",profil.entrepriseId)));
- employes=s.docs.map(d=>({id:d.id,...d.data()}));
+/* ---------- CHARGEMENT ENTREPRISE ---------- */
+async function charger(){
+ for(const n of["departements","clients","produits","commandes","factures","encaissements","journal"]){
+  const s=await getDocs(col(n));D[n]=s.docs.map(d=>({id:d.id,...d.data()}));
+ }
+ const s=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",profil.entrepriseId)));
+ D.employes=s.docs.map(d=>({id:d.id,...d.data()}));
 }
+const peut=(...r)=>profil.role=='patron'||r.includes(profil.role);
 
-async function patronPage(){
- await chargerPatron();
- $("app").innerHTML=`<div class="top"><b>Gestion - ${entreprise.nom}</b><button id="out">Déconnexion</button></div>
- <div class="wrap"><h2>Bonjour ${profil.nom}, Patron</h2>
- <div class="grid"><div class="box"><h2>${departements.length}</h2>Départements</div>
- <div class="box"><h2>${employes.length}</h2>Utilisateurs</div>
- <div class="box"><h2>Tout voir</h2>Activités de tous les départements</div></div>
+async function ecran(){
+ await charger();
+ const ventes=D.factures.reduce((a,f)=>a+Number(f.ttc||0),0);
+ const creances=D.clients.reduce((a,c)=>a+Number(c.solde||0),0);
+ const stockVal=D.produits.reduce((a,p)=>a+Number(p.quantite||0)*Number(p.prix||0),0);
+ const tva=D.factures.reduce((a,f)=>a+Number(f.tva||0),0);
+ let h=top(`Gestion - ${entreprise.nom} | ${profil.nom} (${profil.role})`)+`<div class="wrap">
+ <div class="grid"><div class="box"><h2>${F(ventes)}</h2>Ventes facturées</div>
+ <div class="box"><h2>${F(creances)}</h2>Les clients doivent</div>
+ <div class="box"><h2>${F(stockVal)}</h2>Valeur du stock</div>
+ <div class="box"><h2>${F(tva)}</h2>TVA à reverser</div></div>`;
 
- <div class="box"><h3>1. Créer un département</h3>
- <input id="nomDep" placeholder="Ex : Commercial, Magasin, Comptabilité, Caisse">
- <button id="creerDep">Créer le département</button>
- <p>${departements.map(d=>"• "+d.nom).join("<br>")||"Aucun département pour le moment"}</p></div>
-
- <div class="box"><h3>2. Créer un utilisateur</h3>
- <input id="nomEmp" placeholder="Nom de l'employé">
- <input id="emailEmp" placeholder="Email de l'employé">
+ if(profil.role=='patron')h+=`<div class="box"><h3>Départements et utilisateurs</h3>
+ <input id="nomDep" placeholder="Nouveau département : Commercial, Magasin, Comptabilité...">
+ <button id="creerDep">Créer le département</button><p>${D.departements.map(d=>"• "+d.nom).join("<br>")}</p>
+ <input id="nomEmp" placeholder="Nom employé"><input id="emailEmp" placeholder="Email employé">
  <input id="passEmp" placeholder="Mot de passe temporaire">
  <select id="roleEmp"><option value="commercial">Commercial</option><option value="magasinier">Magasinier</option>
  <option value="comptable">Comptable</option><option value="caissier">Caissier</option></select>
- <select id="depEmp">${departements.map(d=>`<option>${d.nom}</option>`).join("")}</select>
- <button id="creerEmp">Créer l'utilisateur</button></div>
+ <select id="depEmp">${D.departements.map(d=>`<option>${d.nom}</option>`).join("")}</select>
+ <button id="creerEmp">Créer l'utilisateur</button>
+ <table><tr><th>Nom</th><th>Rôle</th><th>Département</th></tr>
+ ${D.employes.map(e=>`<tr><td>${e.nom}</td><td>${e.role}</td><td>${e.departement}</td></tr>`).join("")}</table></div>`;
 
- <table><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Département</th></tr>
- ${employes.map(e=>`<tr><td>${e.nom}</td><td>${e.email}</td><td>${e.role}</td><td>${e.departement}</td></tr>`).join("")}</table></div>`;
- $("out").onclick=()=>signOut(auth);
- $("creerDep").onclick=async()=>{
-  const nom=$("nomDep").value.trim(); if(!nom)return alert("Écris le nom du département");
-  await addDoc(collection(db,"entreprises",profil.entrepriseId,"departements"),{nom,createdAt:serverTimestamp()});
-  patronPage()};
- $("creerEmp").onclick=async()=>{
-  const nom=$("nomEmp").value.trim(),email=$("emailEmp").value.trim(),pass=$("passEmp").value;
-  if(!departements.length)return alert("Crée d'abord un département");
-  if(!nom||!email||pass.length<6)return alert("Remplis tout, mot de passe 6 caractères minimum");
-  try{const uid=await creerCompte(email,pass);
-  await setDoc(doc(db,"utilisateurs",uid),{nom,email,role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,createdAt:serverTimestamp()});
-  alert("Utilisateur créé : "+email+" / "+pass);patronPage()}catch(e){alert(e.message)}};
+ if(peut('commercial','comptable'))h+=`<div class="box"><h3>Clients et leurs comptes</h3>
+ <input id="nomClient" placeholder="Nom du client"><input id="telClient" placeholder="Téléphone">
+ <label><input type="checkbox" id="tvaClient" style="width:auto"> Client avec TVA 18%</label>
+ <button id="creerClient">Ajouter le client</button>
+ <table><tr><th>Client</th><th>Téléphone</th><th>TVA</th><th>Il doit</th></tr>
+ ${D.clients.map(c=>`<tr><td>${c.nom}</td><td>${c.telephone||''}</td><td>${c.tva?'Oui':'Non'}</td><td><b>${F(c.solde)}</b></td></tr>`).join("")}</table></div>`;
+
+ if(peut('magasinier'))h+=`<div class="box"><h3>Stock</h3>
+ <input id="nomProd" placeholder="Produit"><input id="qteProd" type="number" placeholder="Quantité">
+ <input id="prixProd" type="number" placeholder="Prix de vente FCFA">
+ <button id="creerProd">Ajouter au stock</button>
+ <table><tr><th>Produit</th><th>Quantité</th><th>Prix</th></tr>
+ ${D.produits.map(p=>`<tr><td>${p.nom}</td><td>${p.quantite}</td><td>${F(p.prix)}</td></tr>`).join("")}</table></div>`;
+
+ if(peut('commercial'))h+=`<div class="box"><h3>Commercial : nouvelle commande validée</h3>
+ <select id="cmdClient">${D.clients.map(c=>`<option value="${c.id}">${c.nom}</option>`).join("")}</select>
+ <select id="cmdProd">${D.produits.map(p=>`<option value="${p.id}">${p.nom} - ${F(p.prix)} (stock ${p.quantite})</option>`).join("")}</select>
+ <input id="cmdQte" type="number" value="1" placeholder="Quantité">
+ <button id="creerCmd">Valider la commande</button>
+ <p>Elle part immédiatement chez le Magasinier et le Comptable.</p></div>`;
+
+ h+=`<div class="box"><h3>Commandes / Bons d'enlèvement</h3>
+ <table><tr><th>Client</th><th>Produit</th><th>Qté</th><th>Montant</th><th>Statut</th><th>Action</th></tr>
+ ${D.commandes.map(c=>`<tr><td>${c.clientNom}</td><td>${c.produitNom}</td><td>${c.quantite}</td><td>${F(c.montant)}</td><td>${c.statut}</td><td>
+ ${c.statut=='en_attente_magasin'&&peut('magasinier')?`<button class="vert" data-stock="${c.id}">Magasinier : valider la sortie stock</button>`:''}
+ ${c.statut=='stock_valide'&&peut('comptable')?`<button data-facture="${c.id}">Comptable : générer la facture</button>`:''}
+ </td></tr>`).join("")}</table></div>`;
+
+ if(peut('comptable','caissier'))h+=`<div class="box"><h3>Encaissement client</h3>
+ <select id="encClient">${D.clients.map(c=>`<option value="${c.id}">${c.nom} doit ${F(c.solde)}</option>`).join("")}</select>
+ <input id="encMontant" type="number" placeholder="Montant reçu">
+ <select id="encMoyen"><option>Espèces</option><option>Flooz</option><option>T-Money</option><option>Virement</option></select>
+ <button id="encaisser">Encaisser</button></div>`;
+
+ if(peut('comptable'))h+=`<div class="box"><h3>Factures</h3>
+ <table><tr><th>N°</th><th>Client</th><th>HT</th><th>TVA</th><th>TTC</th></tr>
+ ${D.factures.map(f=>`<tr><td>${f.numero}</td><td>${f.clientNom}</td><td>${F(f.ht)}</td><td>${F(f.tva)}</td><td>${F(f.ttc)}</td></tr>`).join("")}</table></div>
+ <div class="box"><h3>Journal comptable automatique</h3>
+ <table><tr><th>Compte</th><th>Libellé</th><th>Débit</th><th>Crédit</th></tr>
+ ${D.journal.map(j=>`<tr><td>${j.compte}</td><td>${j.libelle}</td><td>${j.debit?F(j.debit):''}</td><td>${j.credit?F(j.credit):''}</td></tr>`).join("")}</table></div>`;
+
+ h+=`</div>`;$("app").innerHTML=h;$("out").onclick=()=>signOut(auth);
+ brancher();
 }
 
-async function employePage(){
- $("app").innerHTML=`<div class="top"><b>Gestion - ${entreprise.nom}</b><button id="out">Déconnexion</button></div>
- <div class="wrap"><h2>Bonjour ${profil.nom}</h2><div class="box">
- Département : <b>${profil.departement}</b><br>Rôle : <b>${profil.role}</b><br><br>
- Étape suivante : ton écran de travail ${profil.role}.</div></div>`;
- $("out").onclick=()=>signOut(auth);
+function brancher(){
+ if($("creerDep"))$("creerDep").onclick=async()=>{await addDoc(col("departements"),{nom:$("nomDep").value,createdAt:serverTimestamp()});ecran()};
+ if($("creerEmp"))$("creerEmp").onclick=async()=>{try{
+  const uid=await creerCompte($("emailEmp").value.trim(),$("passEmp").value);
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:$("emailEmp").value.trim(),role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId});
+  alert("Utilisateur créé");ecran()}catch(e){alert(e.message)}};
+ if($("creerClient"))$("creerClient").onclick=async()=>{
+  await addDoc(col("clients"),{nom:$("nomClient").value,telephone:$("telClient").value,tva:$("tvaClient").checked,solde:0,createdAt:serverTimestamp()});ecran()};
+ if($("creerProd"))$("creerProd").onclick=async()=>{
+  await addDoc(col("produits"),{nom:$("nomProd").value,quantite:Number($("qteProd").value),prix:Number($("prixProd").value),createdAt:serverTimestamp()});ecran()};
+ if($("creerCmd"))$("creerCmd").onclick=async()=>{
+  const cl=D.clients.find(x=>x.id==$("cmdClient").value),pr=D.produits.find(x=>x.id==$("cmdProd").value),q=Number($("cmdQte").value);
+  if(!cl||!pr||q<1)return alert("Choisis un client, un produit, une quantité");
+  await addDoc(col("commandes"),{clientId:cl.id,clientNom:cl.nom,produitId:pr.id,produitNom:pr.nom,quantite:q,prix:pr.prix,montant:q*pr.prix,statut:"en_attente_magasin",commercial:profil.nom,createdAt:serverTimestamp()});
+  alert("Commande validée, envoyée au Magasinier et au Comptable");ecran()};
+
+ document.querySelectorAll("[data-stock]").forEach(b=>b.onclick=async()=>{
+  const c=D.commandes.find(x=>x.id==b.dataset.stock),pr=D.produits.find(x=>x.id==c.produitId);
+  if(!pr||pr.quantite<c.quantite)return alert("Stock insuffisant");
+  await updateDoc(ref("produits",pr.id),{quantite:increment(-c.quantite)});
+  await updateDoc(ref("commandes",c.id),{statut:"stock_valide",magasinier:profil.nom});
+  alert("Stock mouvementé. Le Comptable peut facturer.");ecran()});
+
+ document.querySelectorAll("[data-facture]").forEach(b=>b.onclick=async()=>{
+  const c=D.commandes.find(x=>x.id==b.dataset.facture),cl=D.clients.find(x=>x.id==c.clientId);
+  const avecTva=cl&&cl.tva,ht=avecTva?Math.round(c.montant/1.18):c.montant,tva=avecTva?c.montant-ht:0,ttc=c.montant;
+  const numero="FAC-"+Date.now().toString().slice(-6);
+  await addDoc(col("factures"),{numero,commandeId:c.id,clientId:c.clientId,clientNom:c.clientNom,ht,tva,ttc,avecTva,comptable:profil.nom,createdAt:serverTimestamp()});
+  await updateDoc(ref("clients",c.clientId),{solde:increment(ttc)});
+  await updateDoc(ref("commandes",c.id),{statut:"facturee"});
+  await addDoc(col("journal"),{compte:"411",libelle:"Facture "+numero+" "+c.clientNom,debit:ttc,credit:0,createdAt:serverTimestamp()});
+  await addDoc(col("journal"),{compte:"701",libelle:"Vente "+numero,debit:0,credit:ht,createdAt:serverTimestamp()});
+  if(tva)await addDoc(col("journal"),{compte:"443",libelle:"TVA 18% "+numero,debit:0,credit:tva,createdAt:serverTimestamp()});
+  alert("Facture "+numero+" générée. Compta et compte client mis à jour.");ecran()});
+
+ if($("encaisser"))$("encaisser").onclick=async()=>{
+  const cl=D.clients.find(x=>x.id==$("encClient").value),m=Number($("encMontant").value),moyen=$("encMoyen").value;
+  if(!cl||m<1)return alert("Choisis le client et le montant");
+  await addDoc(col("encaissements"),{clientId:cl.id,clientNom:cl.nom,montant:m,moyen,createdAt:serverTimestamp()});
+  await updateDoc(ref("clients",cl.id),{solde:increment(-m)});
+  const compte=moyen=='Espèces'?'571':'521';
+  await addDoc(col("journal"),{compte,libelle:"Encaissement "+moyen+" "+cl.nom,debit:m,credit:0,createdAt:serverTimestamp()});
+  await addDoc(col("journal"),{compte:"411",libelle:"Paiement client "+cl.nom,debit:0,credit:m,createdAt:serverTimestamp()});
+  alert("Encaissement enregistré");ecran()};
 }
 
 onAuthStateChanged(auth,async user=>{
- if(!user)return loginPage();
- if(user.uid===SUPER_ADMIN_UID)return superAdmin();
+ if(!user)return login();
+ if(user.uid===ADMIN)return superAdmin();
  const p=await getDoc(doc(db,"utilisateurs",user.uid));
  if(!p.exists()){await signOut(auth);return alert("Profil introuvable")}
  profil=p.data();
  const e=await getDoc(doc(db,"entreprises",profil.entrepriseId));
- if(!e.exists()||e.data().statut!="active"){await signOut(auth);return alert("Entreprise bloquée ou supprimée")}
- entreprise={id:e.id,...e.data()};
- profil.role=="patron"?patronPage():employePage();
+ if(!e.exists()||e.data().statut!='active'){await signOut(auth);return alert("Entreprise bloquée ou supprimée")}
+ entreprise={id:e.id,...e.data()};ecran();
 });
 </script></body></html>
