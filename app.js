@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
-  serverTimestamp, runTransaction
+  query, where, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -69,7 +69,7 @@ function closeModal() {
 modalBackdrop.addEventListener("click", (e) => { if (e.target === modalBackdrop) closeModal(); });
 
 // PWA Install
-const INSTALL_KEY = "gestion_installed_v3";
+const INSTALL_KEY = "gestion_installed_v4";
 const isStandalone = () =>
   window.matchMedia("(display-mode: standalone)").matches ||
   window.navigator.standalone === true ||
@@ -113,15 +113,22 @@ function showLoginError(msg) {
   el.textContent = msg;
   el.classList.remove("hidden");
 }
+function clearLoginError() {
+  const el = document.getElementById("loginError");
+  el.textContent = "";
+  el.classList.add("hidden");
+}
+
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  clearLoginError();
   const btn = document.getElementById("loginSubmitBtn");
   btn.disabled = true;
   btn.textContent = "Connexion...";
   try {
     await signInWithEmailAndPassword(auth, document.getElementById("loginEmail").value.trim(), document.getElementById("loginPassword").value);
-  } catch {
-    showLoginError("Identifiants invalides.");
+  } catch (err) {
+    showLoginError(err.code || "Identifiants invalides.");
   } finally {
     btn.disabled = false;
     btn.textContent = "Se connecter";
@@ -130,7 +137,7 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
 document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
 document.getElementById("burgerBtn").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
 
-// Bouton Modifier mes identifiants (email / mot de passe avec reconnexion)
+// Bouton Modifier mes identifiants
 document.getElementById("credsBtn").addEventListener("click", () => {
   openModal(`
     <div class="card-title">Modifier mes identifiants <button type="button" class="btn btn-sm btn-outline" id="closeCreds">Fermer</button></div>
@@ -158,8 +165,8 @@ document.getElementById("credsBtn").addEventListener("click", () => {
       if (newPass) await updatePassword(state.user, newPass);
       toast("Identifiants mis à jour.");
       closeModal();
-    } catch {
-      toast("Échec : vérifiez votre mot de passe actuel.");
+    } catch (err) {
+      toast(err.code || "Échec : vérifiez votre mot de passe actuel.");
     }
   });
 });
@@ -175,7 +182,7 @@ onAuthStateChanged(auth, async (user) => {
   try {
     state.user = user;
     const profSnap = await getDoc(doc(db, "utilisateurs", user.uid));
-    if (!profSnap.exists()) { showLoginError("Profil introuvable."); await signOut(auth); return; }
+    if (!profSnap.exists()) { showLoginError("Profil introuvable dans Firestore."); await signOut(auth); return; }
     state.profile = { id: profSnap.id, ...profSnap.data() };
     const isSuper = user.uid === SUPER_ADMIN_UID || state.profile.role === "super_admin";
 
@@ -191,6 +198,7 @@ onAuthStateChanged(auth, async (user) => {
       state.company = null;
     }
 
+    clearLoginError();
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     refreshInstallUI();
@@ -205,8 +213,8 @@ onAuthStateChanged(auth, async (user) => {
     renderShellMeta();
     await loadData();
     renderRoute();
-  } catch {
-    showLoginError("Erreur de chargement.");
+  } catch (err) {
+    showLoginError(`Erreur : ${err.code || err.message || "accès refusé"}`);
     await signOut(auth);
   }
 });
@@ -262,13 +270,25 @@ async function loadData() {
     return;
   }
   const cid = state.company.id;
-  const sub = async (name) => (await getDocs(collection(db, "entreprises", cid, name))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const sub = async (name) => {
+    try {
+      const snap = await getDocs(collection(db, "entreprises", cid, name));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch {
+      return [];
+    }
+  };
   const [departements, clients, stock, commandes, bons, factures, encaissements, journal] = await Promise.all([
     sub("departements"), sub("clients"), sub("stock"), sub("commandes"),
     sub("bons_enlevement"), sub("factures"), sub("encaissements"), sub("journal")
   ]);
-  const usersSnap = await getDocs(collection(db, "utilisateurs"));
-  const membres = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((u) => u.entrepriseId === cid);
+  let membres = [];
+  try {
+    const usersSnap = await getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", cid)));
+    membres = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch {
+    membres = [];
+  }
   state.cache = { ...state.cache, departements, membres, clients, stock, commandes, bons, factures, encaissements, journal };
 }
 
@@ -301,7 +321,7 @@ function renderRoute() {
   (routes[state.route] || renderDashboard)(el);
 }
 
-// SUPER ADMIN : créer, bloquer, réactiver, supprimer entreprise
+// SUPER ADMIN
 function renderSuperAdmin(el) {
   const list = state.cache.entreprises;
   el.innerHTML = `
@@ -339,22 +359,41 @@ function renderSuperAdmin(el) {
   `;
   document.getElementById("createCompForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
-    const compRef = await addDoc(collection(db, "entreprises"), {
-      nom: f.get("nom").trim(), telephone: f.get("telephone").trim(),
-      pack: Number(f.get("pack")), statut: "actif", tvaActive: true,
-      invoiceTemplate: { couleur: "#1d63ed", nif: "", adresse: "", pied: "Merci pour votre confiance." },
-      createdAt: serverTimestamp()
-    });
-    const sec = initializeApp(firebaseConfig, "sa-" + Date.now());
-    const secAuth = getAuth(sec);
-    const cred = await createUserWithEmailAndPassword(secAuth, f.get("patronEmail").trim(), f.get("patronPass"));
-    await setDoc(doc(db, "utilisateurs", cred.user.uid), {
-      nom: f.get("patronNom").trim(), email: f.get("patronEmail").trim(),
-      role: "patron", entrepriseId: compRef.id, actif: true
-    });
-    await signOut(secAuth);
-    toast("Entreprise créée."); await loadData(); renderSuperAdmin(el);
+    const btn = e.target.querySelector("button[type='submit']");
+    btn.disabled = true;
+    btn.textContent = "Création...";
+    try {
+      const f = new FormData(e.target);
+      const email = f.get("patronEmail").trim().toLowerCase();
+      const existing = await getDocs(query(collection(db, "entreprises"), where("patronEmail", "==", email)));
+      if (!existing.empty) {
+        toast("Une entreprise existe déjà avec cet email Patron.");
+        return;
+      }
+      const compRef = await addDoc(collection(db, "entreprises"), {
+        nom: f.get("nom").trim(), telephone: f.get("telephone").trim(),
+        patronEmail: email, pack: Number(f.get("pack")), statut: "actif", tvaActive: true,
+        invoiceTemplate: { couleur: "#1d63ed", nif: "", adresse: "", pied: "Merci pour votre confiance." },
+        createdAt: serverTimestamp()
+      });
+      const sec = initializeApp(firebaseConfig, "sa-" + Date.now());
+      const secAuth = getAuth(sec);
+      const cred = await createUserWithEmailAndPassword(secAuth, email, f.get("patronPass"));
+      await setDoc(doc(db, "utilisateurs", cred.user.uid), {
+        nom: f.get("patronNom").trim(), email,
+        role: "patron", entrepriseId: compRef.id, actif: true
+      });
+      await signOut(secAuth);
+      e.target.reset();
+      toast("Entreprise créée.");
+      await loadData();
+      renderSuperAdmin(el);
+    } catch (err) {
+      toast(err.code || err.message || "Erreur de création.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Créer";
+    }
   });
 }
 window.__toggleComp = async (id, statut) => {
@@ -367,7 +406,7 @@ window.__deleteComp = async (id) => {
   toast("Entreprise supprimée."); await loadData(); renderSuperAdmin(document.getElementById("content"));
 };
 
-// DASHBOARD PATRON (journalier / mensuel / annuel)
+// DASHBOARD PATRON
 function renderDashboard(el) {
   const now = new Date();
   const filterByPeriod = (item) => {
@@ -441,11 +480,12 @@ function renderDepartements(el) {
       role: f.get("role"), entrepriseId: state.company.id, actif: true
     });
     await signOut(secAuth);
-    toast("Collaborateur créé."); e.target.reset();
+    e.target.reset();
+    toast("Collaborateur créé.");
   });
 }
 
-// COMMERCIAL : crée & valide commande -> notifie Magasin & Comptabilité (sans sortie stock encore)
+// COMMERCIAL
 function renderCommandes(el) {
   const { clients, stock, commandes } = state.cache;
   el.innerHTML = `
@@ -489,7 +529,7 @@ function renderCommandes(el) {
   });
 }
 
-// MAGASIN : valide la commande -> sortie stock transactionnelle + bon de livraison -> Comptabilité facture en 1 clic
+// MAGASIN
 function renderBonsMagasin(el) {
   const enAttente = state.cache.commandes.filter((c) => c.statut === "en_attente_magasin");
   const bons = state.cache.bons;
@@ -725,7 +765,6 @@ function renderRapports(el) {
   </div>`;
 }
 
-// MODÈLE FACTURES & BONS PERSONNALISABLE
 function renderModeleDoc(el) {
   const tpl = state.company.invoiceTemplate || { couleur: "#1d63ed", nif: "", adresse: "", pied: "", logo: "" };
   el.innerHTML = `
