@@ -3,15 +3,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestion</title><link rel="manifest" href="manifest.json">
 <style>
-*{box-sizing:border-box;font-family:Arial}body{margin:0;background:#eef3f9;color:#122}
-.card{max-width:420px;margin:60px auto;background:#fff;padding:30px;border-radius:16px;box-shadow:0 10px 30px #0002;text-align:center}
-input,select,button{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px}
+*{box-sizing:border-box;font-family:Arial}body{margin:0;background:#fafafa;color:#122}
+.loginWrap{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:50px;padding:20px;background:linear-gradient(135deg,#0b2a5b,#0b5ed7,#7b2ff7)}
+.loginTxt{color:#fff;max-width:380px}.loginTxt h1{font-size:52px;margin:0}
+.card{width:100%;max-width:380px;background:#fff;padding:34px;border-radius:18px;box-shadow:0 20px 50px #0004;text-align:center}
+.logo{font-size:42px;font-weight:bold;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5);-webkit-background-clip:text;color:transparent}
+input,select,button,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;background:#fafafa}
 button{background:#0b5ed7;color:#fff;border:0;font-weight:bold;cursor:pointer}
-.layout{display:flex;min-height:100vh}
-.side{width:230px;background:#0b2a5b;color:#fff;padding:20px 14px;position:sticky;top:0;height:100vh}
-.side h2{margin:0 0 5px}.side p{opacity:.8;font-size:13px}
-.side button{background:transparent;text-align:left;padding:12px;border-radius:10px}
-.side button.actif,.side button:hover{background:#0b5ed7}
+.layout{display:flex;min-height:100vh;background:#eef3f9}
+.side{width:235px;background:#0b2a5b;color:#fff;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+.side img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#fff}
+.side button{background:transparent;text-align:left;padding:12px}
+.side button.actif,.side button:hover{background:#ffffff33}
 .main{flex:1;padding:22px;max-width:1200px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 .box{background:#fff;padding:18px;border-radius:14px;margin:14px 0;box-shadow:0 4px 14px #0001}
@@ -20,17 +23,14 @@ td,th{padding:11px;border-bottom:1px solid #eee;text-align:left;font-size:14px}
 td button{width:auto;padding:7px 10px}.vert{background:#198754}.rouge{background:#dc3545}.gris{background:#6c757d}
 .badge{background:#fff3cd;padding:4px 9px;border-radius:20px;font-size:12px}
 #installer{display:none;background:#198754;border-radius:0}
-@media(max-width:760px){.layout{display:block}.side{width:100%;height:auto;position:static}
+@media(max-width:760px){.loginTxt{display:none}.layout{display:block}.side{width:100%;height:auto;position:static}
 .side nav{display:flex;overflow-x:auto}.side button{white-space:nowrap;width:auto}.main{padding:13px}}
 </style></head><body>
-<button id="installer">📲 Installer Gestion sur mon téléphone</button>
-<div id="app">Chargement...</div>
+<button id="installer">📲 Installer Gestion</button><div id="app">Chargement...</div>
 <script>
 let invite=null;const inst=localStorage.getItem('gestion_installee')=='oui'||matchMedia('(display-mode: standalone)').matches;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;if(!inst)installer.style.display='block'});
 installer.onclick=async()=>{if(invite){invite.prompt();let r=await invite.userChoice;if(r.outcome=='accepted'){localStorage.setItem('gestion_installee','oui');installer.style.display='none'}}};
 addEventListener('appinstalled',()=>{localStorage.setItem('gestion_installee','oui');installer.style.display='none'});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-</script>
-<script type="module" src="app.js"></script>
-</body></html>
+</script><script type="module" src="app.js"></script></body></html>
