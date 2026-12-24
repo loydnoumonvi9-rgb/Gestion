@@ -1,12 +1,25 @@
 {
   "name": "Gestion",
   "short_name": "Gestion",
-  "start_url": ".",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0b2a5b",
-  "theme_color": "#0b2a5b",
+  "background_color": "#0b2e6d",
+  "theme_color": "#1d63ed",
+  "orientation": "any",
+  "lang": "fr",
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231d63ed'/%3E%3Cpath fill='%23ffffff' d='M52 54h88v24H76v30h52v24H76v28H52V54z'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='104' fill='%230b2e6d'/%3E%3Cpath fill='%23ffffff' d='M138 144h236v64H202v80h140v64H202v76h-64V144z'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
   ]
 }
