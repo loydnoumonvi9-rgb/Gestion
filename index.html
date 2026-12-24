@@ -9,51 +9,28 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <section id="loginView" class="auth-shell">
-    <div class="auth-left">
-      <div class="logo-row">
+  <!-- Connexion style Instagram (carte centrée épurée) -->
+  <section id="loginView" class="ig-auth">
+    <div class="ig-card anim-enter">
+      <div class="ig-brand">
         <div class="logo-box">G</div>
         <span>Gestion</span>
       </div>
-      <div>
-        <h1>Gestion</h1>
-        <p>Pilotage multi-départements, stock transactionnel, facturation et journal SYSCOHADA.</p>
-      </div>
-      <div class="auth-kpis">
-        <div><strong>FCFA</strong><span>Devise locale</span></div>
-        <div><strong>Flux auto</strong><span>BON &amp; FAC</span></div>
-        <div><strong>PWA</strong><span>Installable</span></div>
-      </div>
-    </div>
+      <p class="ig-sub">Connectez-vous pour gérer vos ventes, stocks et factures.</p>
+      <div id="loginError" class="auth-err hidden" role="alert"></div>
 
-    <div class="auth-right">
-      <div class="auth-card anim-enter">
-        <div class="logo-row auth-card-logo">
-          <div class="logo-box">G</div>
-          <span class="brand-text">Gestion</span>
-        </div>
-        <p class="auth-sub">Connectez-vous à votre espace.</p>
-        <div id="loginError" class="auth-err hidden" role="alert"></div>
+      <form id="loginForm" novalidate>
+        <input id="loginEmail" type="email" required autocomplete="email" placeholder="Adresse e-mail" />
+        <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Mot de passe" />
+        <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Se connecter</button>
+      </form>
 
-        <form id="loginForm" novalidate>
-          <div class="field">
-            <label for="loginEmail">E-mail</label>
-            <input id="loginEmail" type="email" required autocomplete="email" placeholder="nom@exemple.com" />
-          </div>
-          <div class="field">
-            <label for="loginPassword">Mot de passe</label>
-            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" />
-          </div>
-          <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Se connecter</button>
-        </form>
-
-        <button id="installBtnLogin" type="button" class="btn btn-outline btn-block hidden mt-12">
-          Installer Gestion
-        </button>
-      </div>
+      <div class="ig-divider"><span>FCFA • PWA</span></div>
+      <button id="installBtnLogin" type="button" class="btn btn-outline btn-block hidden">Installer Gestion</button>
     </div>
   </section>
 
+  <!-- Coque principale -->
   <div id="appShell" class="app-shell hidden">
     <aside id="sidebar" class="sidebar" aria-label="Navigation principale">
       <div class="sidebar-head">
@@ -91,6 +68,10 @@
     </div>
   </div>
 
+  <!-- Zone d'impression dédiée (Bon ou Facture) -->
+  <div id="printSheet" class="print-sheet hidden"></div>
+
+  <!-- Modale & Toast -->
   <div id="modalBg" class="modal-bg hidden">
     <div id="modalBox" class="modal-box anim-pop"></div>
   </div>
