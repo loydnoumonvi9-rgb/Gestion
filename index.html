@@ -3,28 +3,39 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestion</title><link rel="manifest" href="manifest.json">
 <style>
-*{box-sizing:border-box;font-family:Arial}body{margin:0;background:#fafafa;color:#122}
+*{box-sizing:border-box;font-family:Arial;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#fafafa;color:#122}
+@keyframes monter{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes zoom{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
 .loginWrap{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:50px;padding:20px;background:linear-gradient(135deg,#0b2a5b,#0b5ed7,#7b2ff7)}
-.loginTxt{color:#fff;max-width:380px}.loginTxt h1{font-size:52px;margin:0}
-.card{width:100%;max-width:380px;background:#fff;padding:34px;border-radius:18px;box-shadow:0 20px 50px #0004;text-align:center}
+.loginTxt{color:#fff;max-width:380px;animation:monter .7s ease both}.loginTxt h1{font-size:52px;margin:0}
+.card{width:100%;max-width:380px;background:#fff;padding:34px;border-radius:18px;box-shadow:0 20px 50px #0004;text-align:center;animation:zoom .6s ease both}
 .logo{font-size:42px;font-weight:bold;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5);-webkit-background-clip:text;color:transparent}
-input,select,button,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;background:#fafafa}
+input,select,button,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;background:#fafafa;transition:.25s}
+input:focus,select:focus{outline:2px solid #0b5ed755;border-color:#0b5ed7;background:#fff}
 button{background:#0b5ed7;color:#fff;border:0;font-weight:bold;cursor:pointer}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}button:active{transform:scale(.98)}
 .layout{display:flex;min-height:100vh;background:#eef3f9}
-.side{width:235px;background:#0b2a5b;color:#fff;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+.side{width:235px;background:#0b2a5b;color:#fff;padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto;transition:background .4s}
 .side img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#fff}
 .side button{background:transparent;text-align:left;padding:12px}
-.side button.actif,.side button:hover{background:#ffffff33}
-.main{flex:1;padding:22px;max-width:1200px}
+.side button.actif,.side button:hover{background:#ffffff33;transform:translateX(4px)}
+.pastille{background:#dc3545;color:#fff;border-radius:20px;padding:1px 8px;font-size:12px;float:right}
+.main{flex:1;padding:22px;max-width:1200px;animation:monter .45s ease both}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.box{background:#fff;padding:18px;border-radius:14px;margin:14px 0;box-shadow:0 4px 14px #0001}
-.box h2{margin:0;color:#0b2a5b}table{width:100%;background:#fff;border-collapse:collapse}
+.box{background:#fff;padding:18px;border-radius:14px;margin:14px 0;box-shadow:0 4px 14px #0001;animation:monter .5s ease both;transition:.25s}
+.box:hover{transform:translateY(-3px);box-shadow:0 10px 24px #0002}
+.grid .box:nth-child(2){animation-delay:.07s}.grid .box:nth-child(3){animation-delay:.14s}.grid .box:nth-child(4){animation-delay:.21s}
+.box h2{margin:0;color:#0b2a5b}
+table{width:100%;background:#fff;border-collapse:collapse;border-radius:12px;overflow:hidden;animation:monter .5s ease both}
 td,th{padding:11px;border-bottom:1px solid #eee;text-align:left;font-size:14px}
+tr{transition:.2s}tr:hover{background:#f2f7ff}
 td button{width:auto;padding:7px 10px}.vert{background:#198754}.rouge{background:#dc3545}.gris{background:#6c757d}
-.badge{background:#fff3cd;padding:4px 9px;border-radius:20px;font-size:12px}
+.badge{background:#fff3cd;padding:4px 9px;border-radius:20px;font-size:12px;white-space:nowrap}
+.barre{display:inline-block;height:16px;background:linear-gradient(90deg,#0b5ed7,#7b2ff7);border-radius:8px;vertical-align:middle;transition:width .8s ease}
 #installer{display:none;background:#198754;border-radius:0}
 @media(max-width:760px){.loginTxt{display:none}.layout{display:block}.side{width:100%;height:auto;position:static}
-.side nav{display:flex;overflow-x:auto}.side button{white-space:nowrap;width:auto}.main{padding:13px}}
+.side nav{display:flex;overflow-x:auto}.side button{white-space:nowrap;width:auto}.side button:hover{transform:none}.main{padding:13px}}
 </style></head><body>
 <button id="installer">📲 Installer Gestion</button><div id="app">Chargement...</div>
 <script>
