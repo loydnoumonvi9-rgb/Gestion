@@ -22,7 +22,22 @@ $("b").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").va
 
 async function creerCompte(email,pass){
  const a2=initializeApp(firebaseConfig,"c"+Date.now()),au2=getAuth(a2);
- const c=await createUserWithEmailAndPassword(au2,email,pass);await signOut(au2);return c.user.uid;
+ try{
+  const c=await createUserWithEmailAndPassword(au2,email,pass);
+  await signOut(au2);return c.user.uid;
+ }catch(e){
+  if(e.code=='auth/email-already-in-use'){
+   // L'entreprise avait été supprimée mais l'email existe encore :
+   // on récupère le compte avec le mot de passe tapé
+   try{
+    const c=await signInWithEmailAndPassword(au2,email,pass);
+    const uid=c.user.uid;await signOut(au2);return uid;
+   }catch(e2){
+    throw new Error("Cet email existe déjà avec un autre mot de passe. Recrée avec l'ancien mot de passe, ou supprime l'utilisateur dans Firebase > Authentication.");
+   }
+  }
+  throw e;
+ }
 }
 
 /* SUPPRESSION TOTALE : TOUTES LES DONNÉES DE L'ENTREPRISE */
