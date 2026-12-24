@@ -1,396 +1,1435 @@
-import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,deleteUser} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,doc,setDoc,addDoc,getDoc,getDocs,updateDoc,deleteDoc,query,where,increment,serverTimestamp,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  updatePassword,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  serverTimestamp,
+  runTransaction
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 
-const firebaseConfig={apiKey:"AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",authDomain:"gestion-cc98a.firebaseapp.com",projectId:"gestion-cc98a",storageBucket:"gestion-cc98a.firebasestorage.app",messagingSenderId:"6026922386",appId:"1:6026922386:web:c675870520c2854921194b"};
-const ADMIN="qdb9tzFnM6Xd78BLWfzC8o0jj9D2";
-const fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
-const $=i=>document.getElementById(i),F=n=>Number(n||0).toLocaleString()+' F';
-let profil=null,entreprise=null,vue='dashboard',D={},recherche='',wizard=null;
-const col=n=>collection(db,"entreprises",profil.entrepriseId,n);
-const ref=(n,id)=>doc(db,"entreprises",profil.entrepriseId,n,id);
-const boutique=()=>entreprise.type=='boutique';
-const peut=(...r)=>(boutique()&&profil.role=='patron')||r.includes(profil.role);
-async function activite(t){await addDoc(col("activites"),{texte:t,par:profil.nom,role:profil.role,departement:profil.departement,createdAt:serverTimestamp()})}
+const firebaseConfig = {
+  apiKey: "AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",
+  authDomain: "gestion-cc98a.firebaseapp.com",
+  projectId: "gestion-cc98a",
+  storageBucket: "gestion-cc98a.firebasestorage.app",
+  messagingSenderId: "6026922386",
+  appId: "1:6026922386:web:c675870520c2854921194b"
+};
 
-function login(msg=""){$("app").innerHTML=`<div class="loginWrap">
-<div class="loginTxt"><h1>Gestion</h1><p>Commercial, Magasin et Comptabilité connectés. Un bon validé, tout le reste se fait automatiquement.</p></div>
-<div class="card"><div class="logo">Gestion</div><p>Connecte-toi à ton espace</p>
-${msg?`<p style="background:#f8d7da;color:#842029;padding:10px;border-radius:10px">${msg}</p>`:''}
-<input id="email" placeholder="Email"><input id="pass" type="password" placeholder="Mot de passe">
-<button id="b">Se connecter</button><p style="font-size:12px;color:#888">Entreprise • Boutique • Départements</p></div></div>`;
-$("b").onclick=async()=>{
- $("b").textContent="Connexion en cours...";
- try{await signInWithEmailAndPassword(auth,$("email").value.trim().toLowerCase(),$("pass").value)}
- catch(e){login("Connexion refusée : "+e.code)}
-}}
+const SUPER_ADMIN_UID = "qdb9tzFnM6Xd78BLWfzC8o0jj9D2";
+const TVA_RATE = 0.18;
+const INSTALL_KEY = "gestion_pwa_installed_v1";
 
-async function creerCompte(email,pass){
- const a2=initializeApp(firebaseConfig,"c"+Date.now()),au2=getAuth(a2);
- try{
-  const c=await createUserWithEmailAndPassword(au2,email,pass);
-  await signOut(au2);return c.user.uid;
- }catch(e){
-  if(e.code=='auth/email-already-in-use'){
-   try{
-    const c=await signInWithEmailAndPassword(au2,email,pass);
-    const uid=c.user.uid;await signOut(au2);return uid;
-   }catch(e2){
-    throw new Error("Cet email existe déjà avec un autre mot de passe. Recrée avec l'ancien mot de passe, ou supprime l'utilisateur dans Firebase > Authentication.");
-   }
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const state = {
+  user: null,
+  profile: null,
+  company: null,
+  route: "dashboard",
+  deferredPrompt: null,
+  searchBon: "",
+  searchFacture: "",
+  wizard: { step: 1, count: 3, names: [], items: [] },
+  data: {
+    entreprises: [],
+    utilisateurs: [],
+    departements: [],
+    clients: [],
+    produits: [],
+    commandes: [],
+    factures: [],
+    encaissements: [],
+    journal: [],
+    activites: []
   }
-  throw e;
- }
+};
+
+const normEmail = (v) => String(v || "").trim().toLowerCase();
+const fmt = (n) => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} FCFA`;
+const codeGen = (prefix) => `${prefix}-${Math.floor(100000 + Math.random() * 900000)}`;
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add("hidden"), 3600);
 }
 
-async function supprimerEntreprise(id,nom){
- if(!confirm("Supprimer définitivement "+nom+" ?\nDonnées, utilisateurs, emails et mots de passe seront effacés."))return;
- if(prompt("Pour confirmer, écris SUPPRIMER")!=="SUPPRIMER")return alert("Suppression annulée");
- $("app").innerHTML='<div class="card" style="margin:80px auto">Suppression totale en cours...</div>';
- const u=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",id)));
- for(const d of u.docs){
-  const x=d.data();
-  if(x.email&&x.mdp){
-   try{
-    const a2=initializeApp(firebaseConfig,"del"+Date.now()+Math.random()),au2=getAuth(a2);
-    const c=await signInWithEmailAndPassword(au2,x.email,x.mdp);
-    await deleteUser(c.user);
-   }catch(e){console.log("Compte déjà absent :",x.email)}
-  }
- }
- for(const n of["departements","clients","produits","commandes","factures","encaissements","journal","activites"]){
-  const s=await getDocs(collection(db,"entreprises",id,n));
-  for(const d of s.docs)await deleteDoc(d.ref);
- }
- for(const d of u.docs)await deleteDoc(d.ref);
- await deleteDoc(doc(db,"entreprises",id));
- alert(nom+" supprimée totalement : données, emails et mots de passe effacés.");
- superAdmin();
+function showLoginError(msg) {
+  const el = document.getElementById("loginError");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
 }
 
-async function superAdmin(){
- const s=await getDocs(collection(db,"entreprises")),E=s.docs.map(d=>({id:d.id,...d.data()}));
- $("app").innerHTML=`<div class="layout"><aside class="side"><h2>Gestion</h2><p>Super Admin</p>
- <nav><button class="actif">🏠 Tableau de bord</button><button id="out">🚪 Déconnexion</button></nav></aside>
- <main class="main"><h1>Mes clients</h1>
- <div class="grid"><div class="box"><h2>${E.length}</h2>Total</div>
- <div class="box"><h2>${E.filter(e=>e.type=='entreprise').length}</h2>Entreprises</div>
- <div class="box"><h2>${E.filter(e=>e.type=='boutique').length}</h2>Boutiques</div>
- <div class="box"><h2>${F(E.filter(e=>e.statut=='active').reduce((a,e)=>a+Number(e.prix||0),0))}</h2>Revenu / mois</div></div>
- <div class="box"><h3>Que veux-tu créer ?</h3>
- <select id="type"><option value="entreprise">🏢 Entreprise : le chef crée ses départements</option>
- <option value="boutique">🏪 Boutique : le patron a tout sur son dashboard</option></select>
- <input id="nom" placeholder="Nom de l'entreprise / boutique">
- <input id="np" placeholder="Nom du chef / patron"><input id="ep" placeholder="Email du chef / patron">
- <input id="pp" placeholder="Mot de passe de départ, il pourra le modifier">
- <select id="prix"><option value="5000">5 000 F/mois</option><option value="15000">15 000 F/mois</option><option value="25000">25 000 F/mois</option></select>
- <button id="creer">Créer le compte du chef / patron</button></div>
- <table><tr><th>Nom</th><th>Type</th><th>Chef</th><th>Pack</th><th>Statut</th><th>Actions</th></tr>
- ${E.map(e=>`<tr><td>${e.nom}</td><td>${e.type||'entreprise'}</td><td>${e.emailPatron}</td><td>${F(e.prix)}</td><td>${e.statut}</td><td>
- ${e.statut=='active'?`<button class="gris" data-b="${e.id}">Bloquer</button>`:`<button class="vert" data-a="${e.id}">Réactiver</button>`}
- <button class="rouge" data-s="${e.id}" data-nom="${e.nom}">Supprimer tout</button></td></tr>`).join("")}</table></main></div>`;
- $("out").onclick=()=>signOut(auth);
- $("creer").onclick=async()=>{try{
-  const email=$("ep").value.trim().toLowerCase();
-  const uid=await creerCompte(email,$("pp").value);
-  const r=await addDoc(collection(db,"entreprises"),{nom:$("nom").value,type:$("type").value,nomPatron:$("np").value,emailPatron:email,patronUid:uid,prix:Number($("prix").value),statut:"active",adresse:"",telephone:"",emailFacture:"",logo:"",mentions:"Merci de votre confiance",createdAt:serverTimestamp()});
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:email,mdp:$("pp").value,role:"patron",departement:"Direction",entrepriseId:r.id,photo:"",couleur:"#0b2a5b"});
-  alert("Créé. Il peut se connecter avec "+email);superAdmin()}catch(e){alert(e.message)}};
- document.querySelectorAll("[data-b]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.b),{statut:"bloquee"});superAdmin()});
- document.querySelectorAll("[data-a]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.a),{statut:"active"});superAdmin()});
- document.querySelectorAll("[data-s]").forEach(x=>x.onclick=()=>supprimerEntreprise(x.dataset.s,x.dataset.nom));
+function clearLoginError() {
+  const el = document.getElementById("loginError");
+  if (!el) return;
+  el.textContent = "";
+  el.classList.add("hidden");
 }
 
-async function charger(){
- for(const n of["departements","clients","produits","commandes","factures","encaissements","journal","activites"]){
-  const s=await getDocs(col(n));D[n]=s.docs.map(d=>({id:d.id,...d.data()}));
- }
- const s=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",profil.entrepriseId)));
- D.employes=s.docs.map(d=>({id:d.id,...d.data()}));
+function openModal(html) {
+  const bg = document.getElementById("modalBg");
+  const box = document.getElementById("modalBox");
+  box.innerHTML = html;
+  bg.classList.remove("hidden");
 }
 
-function menu(){
- const attMag=D.commandes.filter(x=>x.statut=='en_attente_magasin').length;
- const attCompta=D.commandes.filter(x=>x.statut=='stock_valide').length;
- const impayees=D.factures.filter(f=>Number(f.reste)>0).length;
- const p=n=>n?`<span class="pastille">${n}</span>`:'';
- let m=[["dashboard","🏠 Tableau de bord"]];
- if(profil.role=='patron'&&!boutique())m.push(["departements","🏢 Départements"],["utilisateurs","👥 Responsables"]);
- if(peut('commercial'))m.push(["clients","🧑 Clients"]);
- if(peut('magasinier'))m.push(["stock","📦 Stock"]);
- m.push(["commandes","🧾 Commandes / Bons"+p(peut('magasinier')?attMag:peut('comptable')?attCompta:0)]);
- if(peut('comptable'))m.push(["factures","📄 Factures"+p(impayees)],["compta","📚 Comptabilité"]);
- if(profil.role=='patron')m.push(["rapports","📊 Rapports / Mouvements"]);
- m.push(["parametres","⚙️ Paramètres"]);
- return m.map(x=>`<button data-vue="${x[0]}" class="${vue==x[0]?'actif':''}">${x[1]}</button>`).join("");
+function closeModal() {
+  const bg = document.getElementById("modalBg");
+  const box = document.getElementById("modalBox");
+  bg.classList.add("hidden");
+  box.innerHTML = "";
 }
 
-function imprimer(titre,corps){
- const w=window.open("","_blank");
- w.document.write(`<html><head><title>${titre}</title><style>body{font-family:Arial;padding:40px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:10px}.tete{display:flex;justify-content:space-between}</style></head><body>
- <div class="tete"><div>${entreprise.logo?`<img src="${entreprise.logo}" style="height:70px">`:''}<h1>${entreprise.nom}</h1>
- <p>${entreprise.adresse||''}<br>${entreprise.telephone||''}<br>${entreprise.emailFacture||''}</p></div>
- <div><h2>${titre}</h2><p>${new Date().toLocaleDateString()}</p></div></div>${corps}
- <p>${entreprise.mentions||''}</p><script>print()<\/script></body></html>`);w.document.close();
-}
-function imprimerBon(x){imprimer("BON D'ENLÈVEMENT "+x.numero,
- `<p><b>Client :</b> ${x.clientNom}</p><table><tr><th>Produit</th><th>Quantité</th><th>Prix</th><th>Total</th></tr>
- <tr><td>${x.produitNom}</td><td>${x.quantite}</td><td>${F(x.prix)}</td><td>${F(x.montant)}</td></tr></table>
- <p>Commercial : ${x.commercial} • Magasin : ${x.magasinier||'en attente'} • Statut : ${x.statut}</p>`)}
-function imprimerFacture(f){imprimer("FACTURE "+f.numero,
- `<p><b>Client :</b> ${f.clientNom}</p><table><tr><th>Désignation</th><th>Montant</th></tr>
- <tr><td>${f.produitNom||'Vente'} x${f.quantite||1}</td><td>${F(f.ht)} HT</td></tr>
- <tr><td>TVA 18%</td><td>${F(f.tva)}</td></tr><tr><td><b>Total TTC</b></td><td><b>${F(f.ttc)}</b></td></tr>
- <tr><td>Reste à payer</td><td>${F(f.reste)}</td></tr></table>`)}
-
-async function ecran(){
- await charger();
- const ventes=D.factures.reduce((a,f)=>a+Number(f.ttc||0),0);
- const creances=D.clients.reduce((a,c)=>a+Number(c.solde||0),0);
- const stockVal=D.produits.reduce((a,p)=>a+Number(p.quantite||0)*Number(p.prix||0),0);
- const tva=D.factures.reduce((a,f)=>a+Number(f.tva||0),0);
- const bons=D.commandes.filter(x=>!recherche||(x.numero||'').toLowerCase().includes(recherche.toLowerCase())||x.clientNom.toLowerCase().includes(recherche.toLowerCase()));
- const factures=D.factures.filter(f=>!recherche||f.numero.toLowerCase().includes(recherche.toLowerCase())||f.clientNom.toLowerCase().includes(recherche.toLowerCase()));
- let c="";
- if(vue=='dashboard'){
-  const max=Math.max(1,...D.factures.map(f=>Number(f.ttc||0)));
-  const bonsClients=[...D.clients].sort((a,b)=>Number(b.totalAchats||0)-Number(a.totalAchats||0)).slice(0,5);
-  c=`<h1>Bonjour ${profil.nom}</h1><p>${entreprise.nom} • ${boutique()?'Boutique : tout est sur ton dashboard':profil.departement+' • '+profil.role}</p>
-  <div class="grid"><div class="box"><h2>${F(ventes)}</h2>Ventes</div><div class="box"><h2>${F(creances)}</h2>Clients doivent</div>
-  <div class="box"><h2>${F(stockVal)}</h2>Valeur du stock</div><div class="box"><h2>${F(tva)}</h2>TVA à reverser</div></div>
-  <div class="box"><h3>Évolution des ventes</h3>${D.factures.slice(-10).map(f=>`<p>${f.numero} <span class="barre" style="width:${Math.round(f.ttc/max*55)}%"></span> ${F(f.ttc)}</p>`).join("")||"Aucune vente"}</div>
-  <div class="box"><h3>🏆 Bons clients</h3>${bonsClients.map(x=>`<p>${x.nom} : ${F(x.totalAchats)} d'achats, doit ${F(x.solde)}</p>`).join("")||"Aucun client"}</div>
-  <div class="box"><h3>Mouvements ${profil.role=='patron'?'de chaque département':''}</h3>
-  ${D.activites.slice().reverse().slice(0,20).map(a=>`<p>• ${a.texte} <span class="badge">${a.departement||a.role} - ${a.par}</span></p>`).join("")||"Aucun mouvement"}</div>`;
- }
- if(vue=='departements')c=`<h1>Mes départements</h1><div class="box">
-  <input id="nomDep" placeholder="Commercial, Magasin, Comptabilité..."><button id="creerDep">Créer le département</button></div>
-  <table><tr><th>Département</th><th>Responsables</th><th>Mouvements</th></tr>
-  ${D.departements.map(d=>`<tr><td>${d.nom}</td><td>${D.employes.filter(e=>e.departement==d.nom).map(e=>e.nom).join(", ")}</td>
-  <td>${D.activites.filter(a=>a.departement==d.nom).length}</td></tr>`).join("")}</table>`;
- if(vue=='utilisateurs')c=`<h1>Responsables des départements</h1><div class="box">
-  <input id="nomEmp" placeholder="Nom"><input id="emailEmp" placeholder="Email">
-  <input id="passEmp" placeholder="Mot de passe de départ, modifiable par lui">
-  <select id="roleEmp"><option value="commercial">Commercial</option><option value="magasinier">Magasinier</option><option value="comptable">Comptable</option></select>
-  <select id="depEmp">${D.departements.map(d=>`<option>${d.nom}</option>`).join("")}</select>
-  <button id="creerEmp">Créer le responsable</button></div>
-  <table><tr><th>Nom</th><th>Rôle</th><th>Département</th></tr>
-  ${D.employes.map(e=>`<tr><td>${e.nom}</td><td>${e.role}</td><td>${e.departement}</td></tr>`).join("")}</table>`;
- if(vue=='clients')c=`<h1>Mes clients</h1><div class="box">
-  <input id="nomClient" placeholder="Nom du client"><input id="telClient" placeholder="Téléphone">
-  <label><input type="checkbox" id="tvaClient" style="width:auto"> Client avec TVA 18%</label>
-  <button id="creerClient">Créer le client</button></div>
-  <table><tr><th>Client</th><th>Téléphone</th><th>TVA</th><th>Achats</th><th>Il doit</th></tr>
-  ${D.clients.map(x=>`<tr><td>${x.nom}</td><td>${x.telephone||''}</td><td>${x.tva?'Oui':'Non'}</td><td>${F(x.totalAchats)}</td><td><b>${F(x.solde)}</b></td></tr>`).join("")}</table>`;
- if(vue=='stock')c=`<h1>Stock</h1><div class="box"><button id="nouveauStock" class="vert">🆕 Nouvel stock / Entrée stock de départ</button><div id="wiz"></div></div>
-  <div class="box"><h3>Ajouter un produit</h3><input id="nomProd" placeholder="Produit">
-  <input id="qteProd" type="number" placeholder="Quantité"><input id="prixProd" type="number" placeholder="Prix FCFA">
-  <button id="creerProd">Ajouter</button></div>
-  <table><tr><th>Produit</th><th>Quantité</th><th>Prix</th><th>Actions</th></tr>
-  ${D.produits.map(p=>`<tr><td>${p.nom}</td><td>${p.quantite} ${p.quantite<=5?'<span class="badge">faible</span>':''}</td><td>${F(p.prix)}</td>
-  <td><button class="gris" data-mod="${p.id}">Modifier</button><button class="rouge" data-del="${p.id}">Supprimer</button></td></tr>`).join("")}</table>`;
- if(vue=='commandes'){
-  c=`<h1>Commandes / Bons d'enlèvement</h1><div class="box">
-  <input id="rech" placeholder="🔎 Rechercher un bon par son numéro ou client" value="${recherche}">
-  <button id="btnRech">Rechercher</button></div>`;
-  if(peut('commercial'))c+=`<div class="box"><h3>Nouvelle commande</h3>
-   <select id="cmdClient">${D.clients.map(x=>`<option value="${x.id}">${x.nom}</option>`).join("")}</select>
-   <select id="cmdProd">${D.produits.map(p=>`<option value="${p.id}">${p.nom} - ${F(p.prix)} (stock ${p.quantite})</option>`).join("")}</select>
-   <input id="cmdQte" type="number" value="1"><button id="creerCmd">Valider et générer le bon d'enlèvement</button></div>`;
-  c+=`<table><tr><th>N° Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th>Montant</th><th>Statut</th><th>Actions</th></tr>
-  ${bons.map(x=>`<tr><td>${x.numero||''}</td><td>${x.clientNom}</td><td>${x.produitNom}</td><td>${x.quantite}</td><td>${F(x.montant)}</td>
-  <td><span class="badge">${x.statut}</span></td><td><button class="gris" data-bon="${x.id}">🖨️ Bon</button>
-  ${x.statut=='en_attente_magasin'&&peut('magasinier')?`<button class="vert" data-stock="${x.id}">Valider la sortie</button>`:''}
-  ${x.statut=='stock_valide'&&peut('comptable')?`<button data-facture="${x.id}">Générer la facture</button>`:''}
-  </td></tr>`).join("")}</table>`;
- }
- if(vue=='factures')c=`<h1>Factures</h1><div class="box">
-  <input id="rech" placeholder="🔎 Rechercher une facture par son numéro" value="${recherche}">
-  <button id="btnRech">Rechercher</button></div>
-  <table><tr><th>N°</th><th>Client</th><th>HT</th><th>TVA</th><th>TTC</th><th>Reste</th><th>Actions</th></tr>
-  ${factures.map(f=>`<tr><td>${f.numero}</td><td>${f.clientNom}</td><td>${F(f.ht)}</td><td>${F(f.tva)}</td><td>${F(f.ttc)}</td><td><b>${F(f.reste)}</b></td>
-  <td><button class="gris" data-print="${f.id}">🖨️ Refaire / Imprimer</button>
-  ${Number(f.reste)>0?`<button class="vert" data-regler="${f.id}">💰 Régler</button>`:'<span class="badge">Payée</span>'}</td></tr>`).join("")}</table>`;
- if(vue=='compta')c=`<h1>Comptabilité automatique</h1>
-  <div class="grid"><div class="box"><h2>${F(ventes)}</h2>Ventes</div><div class="box"><h2>${F(tva)}</h2>TVA 443</div>
-  <div class="box"><h2>${F(creances)}</h2>Clients 411</div>
-  <div class="box"><h2>${F(D.encaissements.reduce((a,e)=>a+Number(e.montant||0),0))}</h2>Encaissé 571/521</div></div>
-  <table><tr><th>Compte</th><th>Libellé</th><th>Débit</th><th>Crédit</th></tr>
-  ${D.journal.map(j=>`<tr><td>${j.compte}</td><td>${j.libelle}</td><td>${j.debit?F(j.debit):''}</td><td>${j.credit?F(j.credit):''}</td></tr>`).join("")}</table>`;
- if(vue=='rapports')c=`<h1>Rapports et mouvements</h1><div class="grid">
-  <div class="box"><h2>${F(ventes)}</h2>Ventes</div><div class="box"><h2>${F(creances)}</h2>Créances</div>
-  <div class="box"><h2>${D.commandes.length}</h2>Bons</div><div class="box"><h2>${D.factures.length}</h2>Factures</div></div>
-  <div class="box">${D.activites.slice().reverse().map(a=>`<p>• ${a.texte} <span class="badge">${a.departement||a.role}</span></p>`).join("")}</div>`;
- if(vue=='parametres')c=`<h1>Mes paramètres</h1><div class="box"><h3>Mon profil et mon interface</h3>
-  <input id="pNom" value="${profil.nom}" placeholder="Mon nom">
-  <input id="pPhoto" value="${profil.photo||''}" placeholder="Lien de ma photo">
-  <label>Couleur de mon dashboard</label><input id="pCouleur" type="color" value="${profil.couleur||'#0b2a5b'}">
-  <input id="pPass" type="password" placeholder="Nouveau mot de passe, laisser vide si inchangé">
-  <button id="saveProfil">Enregistrer mon profil</button></div>
-  ${profil.role=='patron'?`<div class="box"><h3>Personnaliser mes factures et bons</h3>
-  <input id="fAdresse" value="${entreprise.adresse||''}" placeholder="Adresse">
-  <input id="fTel" value="${entreprise.telephone||''}" placeholder="Téléphone">
-  <input id="fEmail" value="${entreprise.emailFacture||''}" placeholder="Email sur la facture">
-  <input id="fLogo" value="${entreprise.logo||''}" placeholder="Lien du logo">
-  <input id="fMentions" value="${entreprise.mentions||''}" placeholder="Mentions en bas de facture">
-  <button id="saveFacture">Enregistrer la personnalisation</button></div>`:''}`;
- $("app").innerHTML=`<div class="layout"><aside class="side" style="background:${profil.couleur||'#0b2a5b'}">
- ${profil.photo?`<img src="${profil.photo}">`:''}<h2>Gestion</h2>
- <p>${entreprise.nom} (${entreprise.type||'entreprise'})<br>${profil.nom} • ${profil.role}</p>
- <nav>${menu()}<button id="refresh">🔄 Actualiser</button><button id="out">🚪 Déconnexion</button></nav></aside>
- <main class="main">${c}</main></div>`;
- $("out").onclick=()=>signOut(auth);
- $("refresh").onclick=()=>ecran();
- document.querySelectorAll("[data-vue]").forEach(b=>b.onclick=()=>{vue=b.dataset.vue;recherche='';ecran()});
- brancher();
-}
-
-function brancher(){
- if($("btnRech"))$("btnRech").onclick=()=>{recherche=$("rech").value;ecran()};
- if($("rech"))$("rech").onkeydown=e=>{if(e.key=='Enter'){recherche=e.target.value;ecran()}};
- if($("creerDep"))$("creerDep").onclick=async()=>{
-  if(!$("nomDep").value.trim())return alert("Nom du département obligatoire");
-  if(D.departements.some(d=>d.nom.toLowerCase()==$("nomDep").value.trim().toLowerCase()))return alert("Ce département existe déjà");
-  await addDoc(col("departements"),{nom:$("nomDep").value.trim(),createdAt:serverTimestamp()});
-  await activite("Département créé : "+$("nomDep").value);ecran()};
- if($("creerEmp"))$("creerEmp").onclick=async()=>{try{
-  if(!D.departements.length)return alert("Crée d'abord un département");
-  const email=$("emailEmp").value.trim().toLowerCase();
-  const uid=await creerCompte(email,$("passEmp").value);
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:email,mdp:$("passEmp").value,role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,photo:"",couleur:"#0b2a5b"});
-  await activite("Responsable créé : "+$("nomEmp").value);alert("Créé, il pourra modifier ses paramètres");ecran()}catch(e){alert(e.message)}};
- if($("creerClient"))$("creerClient").onclick=async()=>{
-  if(!$("nomClient").value.trim())return alert("Nom du client obligatoire");
-  await addDoc(col("clients"),{nom:$("nomClient").value,telephone:$("telClient").value,tva:$("tvaClient").checked,solde:0,totalAchats:0,createdAt:serverTimestamp()});
-  await activite("Client créé : "+$("nomClient").value);ecran()};
- if($("creerProd"))$("creerProd").onclick=async()=>{
-  if(!$("nomProd").value.trim()||Number($("prixProd").value)<1)return alert("Produit et prix obligatoires");
-  await addDoc(col("produits"),{nom:$("nomProd").value,quantite:Number($("qteProd").value||0),prix:Number($("prixProd").value),createdAt:serverTimestamp()});
-  await activite("Produit ajouté : "+$("nomProd").value);ecran()};
- document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(confirm("Supprimer ce produit ?")){await deleteDoc(ref("produits",b.dataset.del));ecran()}});
- document.querySelectorAll("[data-mod]").forEach(b=>b.onclick=async()=>{
-  const p=D.produits.find(x=>x.id==b.dataset.mod);
-  const nom=prompt("Nom",p.nom),q=prompt("Quantité",p.quantite),pr=prompt("Prix",p.prix);
-  if(nom)await updateDoc(ref("produits",p.id),{nom,quantite:Number(q),prix:Number(pr)});ecran()});
- if($("nouveauStock"))$("nouveauStock").onclick=()=>{
-  $("wiz").innerHTML=`<h3>Étape 1 : combien de produits vends-tu ?</h3>
-  <input id="nbProd" type="number" placeholder="Ex : 5"><button id="wiz1">Suivant</button>`;
-  $("wiz1").onclick=()=>{
-   const n=Number($("nbProd").value);if(n<1)return alert("Entre un nombre");
-   $("wiz").innerHTML=`<h3>Étape 2 : écris tous tes produits</h3>`+
-   Array.from({length:n},(_,i)=>`<input class="wizNom" placeholder="Produit ${i+1}">`).join("")+`<button id="wiz2">Suivant</button>`;
-   $("wiz2").onclick=()=>{
-    const noms=[...document.querySelectorAll(".wizNom")].map(x=>x.value.trim()).filter(Boolean);
-    if(!noms.length)return alert("Écris au moins un produit");
-    $("wiz").innerHTML=`<h3>Étape 3 : quantité de départ et prix</h3>`+
-    noms.map(nom=>`<p><b>${nom}</b></p><input class="wizQte" type="number" placeholder="Quantité disponible">
-    <input class="wizPrix" type="number" placeholder="Prix de vente FCFA">`).join("")+`<button id="wiz3">Voir l'aperçu</button>`;
-    $("wiz3").onclick=()=>{
-     const q=[...document.querySelectorAll(".wizQte")],p=[...document.querySelectorAll(".wizPrix")];
-     wizard=noms.map((nom,i)=>({nom,quantite:Number(q[i].value||0),prix:Number(p[i].value||0)}));
-     if(wizard.some(x=>x.prix<1))return alert("Chaque produit doit avoir un prix");
-     $("wiz").innerHTML=`<h3>Aperçu de ton stock de départ</h3>
-     <table><tr><th>Produit</th><th>Quantité</th><th>Prix</th></tr>
-     ${wizard.map(x=>`<tr><td>${x.nom}</td><td>${x.quantite}</td><td>${F(x.prix)}</td></tr>`).join("")}</table>
-     <button id="wizSave" class="vert">✅ C'est bon, Enregistrer</button>`;
-     $("wizSave").onclick=async()=>{
-      for(const x of wizard)await addDoc(col("produits"),{...x,createdAt:serverTimestamp()});
-      await activite("Stock de départ enregistré : "+wizard.length+" produits");
-      alert("Stock enregistré");ecran()};
-    };
-   };
-  };
- };
- if($("creerCmd"))$("creerCmd").onclick=async()=>{
-  const cl=D.clients.find(x=>x.id==$("cmdClient").value),pr=D.produits.find(x=>x.id==$("cmdProd").value),q=Number($("cmdQte").value);
-  if(!cl||!pr||q<1)return alert("Client, produit, quantité obligatoires");
-  if(q>pr.quantite)return alert("Stock insuffisant : il reste "+pr.quantite+" "+pr.nom);
-  const numero="BON-"+Date.now().toString().slice(-6);
-  const r=await addDoc(col("commandes"),{numero,clientId:cl.id,clientNom:cl.nom,produitId:pr.id,produitNom:pr.nom,quantite:q,prix:pr.prix,montant:q*pr.prix,statut:"en_attente_magasin",commercial:profil.nom,createdAt:serverTimestamp()});
-  await activite("Bon "+numero+" créé pour "+cl.nom+" "+F(q*pr.prix));
-  imprimerBon({id:r.id,numero,clientNom:cl.nom,produitNom:pr.nom,quantite:q,prix:pr.prix,montant:q*pr.prix,commercial:profil.nom,statut:"en_attente_magasin"});
-  alert("Bon "+numero+" envoyé au Magasin");ecran()};
- document.querySelectorAll("[data-bon]").forEach(b=>b.onclick=()=>imprimerBon(D.commandes.find(x=>x.id==b.dataset.bon)));
- document.querySelectorAll("[data-stock]").forEach(b=>b.onclick=async()=>{try{
-  const x=D.commandes.find(o=>o.id==b.dataset.stock);
-  await runTransaction(db,async t=>{
-   const cmd=await t.get(ref("commandes",x.id)),pr=await t.get(ref("produits",x.produitId));
-   if(cmd.data().statut!='en_attente_magasin')throw "Ce bon a déjà été traité";
-   if(!pr.exists()||pr.data().quantite<x.quantite)throw "Stock insuffisant";
-   t.update(ref("produits",x.produitId),{quantite:pr.data().quantite-x.quantite});
-   t.update(ref("commandes",x.id),{statut:"stock_valide",magasinier:profil.nom});
-  });
-  await activite("Magasin a validé "+x.numero+", envoyé au Comptable");
-  alert("Validé, le Comptable reçoit le bon");ecran()}catch(e){alert(e)}});
- document.querySelectorAll("[data-facture]").forEach(b=>b.onclick=async()=>{try{
-  const x=D.commandes.find(o=>o.id==b.dataset.facture);
-  if(D.factures.some(f=>f.commandeId==x.id))return alert("Ce bon est déjà facturé");
-  const cl=D.clients.find(c=>c.id==x.clientId);
-  const avecTva=!!(cl&&cl.tva),ht=avecTva?Math.round(x.montant/1.18):x.montant,tva=avecTva?x.montant-ht:0,ttc=x.montant;
-  const numero="FAC-"+Date.now().toString().slice(-6);
-  const f={numero,bonNumero:x.numero,commandeId:x.id,clientId:x.clientId,clientNom:x.clientNom,produitNom:x.produitNom,quantite:x.quantite,ht,tva,ttc,reste:ttc,avecTva,createdAt:serverTimestamp()};
-  await runTransaction(db,async t=>{
-   const cmd=await t.get(ref("commandes",x.id));
-   if(cmd.data().statut!='stock_valide')throw "Ce bon n'est pas prêt à facturer";
-   t.update(ref("commandes",x.id),{statut:"facturee"});
-  });
-  await addDoc(col("factures"),f);
-  await updateDoc(ref("clients",x.clientId),{solde:increment(ttc),totalAchats:increment(ttc)});
-  await addDoc(col("journal"),{compte:"411",libelle:"Facture "+numero+" "+x.clientNom,debit:ttc,credit:0,createdAt:serverTimestamp()});
-  await addDoc(col("journal"),{compte:"701",libelle:"Vente "+numero,debit:0,credit:ht,createdAt:serverTimestamp()});
-  if(tva)await addDoc(col("journal"),{compte:"443",libelle:"TVA 18% "+numero,debit:0,credit:tva,createdAt:serverTimestamp()});
-  await activite("Facture "+numero+" générée "+F(ttc));
-  imprimerFacture(f);alert("Facture générée, compta automatique faite");ecran()}catch(e){alert(e)}});
- document.querySelectorAll("[data-print]").forEach(b=>b.onclick=()=>imprimerFacture(D.factures.find(f=>f.id==b.dataset.print)));
- document.querySelectorAll("[data-regler]").forEach(b=>b.onclick=async()=>{
-  const f=D.factures.find(x=>x.id==b.dataset.regler);
-  const m=Number(prompt("Montant réglé pour "+f.numero+" (reste "+F(f.reste)+")",f.reste));
-  if(!m||m<1)return;
-  if(m>Number(f.reste))return alert("Impossible : le règlement dépasse le reste de "+F(f.reste));
-  const moyen=prompt("Moyen : Espèces, Flooz, T-Money, Virement","Espèces")||"Espèces";
-  await addDoc(col("encaissements"),{facture:f.numero,clientId:f.clientId,clientNom:f.clientNom,montant:m,moyen,createdAt:serverTimestamp()});
-  await updateDoc(ref("factures",f.id),{reste:increment(-m)});
-  await updateDoc(ref("clients",f.clientId),{solde:increment(-m)});
-  await addDoc(col("journal"),{compte:moyen=='Espèces'?'571':'521',libelle:"Règlement "+f.numero+" "+moyen,debit:m,credit:0,createdAt:serverTimestamp()});
-  await addDoc(col("journal"),{compte:"411",libelle:"Paiement client "+f.clientNom,debit:0,credit:m,createdAt:serverTimestamp()});
-  await activite("Facture "+f.numero+" réglée "+F(m));
-  alert("Règlement enregistré, compta automatique faite");ecran()});
- if($("saveProfil"))$("saveProfil").onclick=async()=>{try{
-  profil.nom=$("pNom").value;profil.photo=$("pPhoto").value;profil.couleur=$("pCouleur").value;
-  await updateDoc(doc(db,"utilisateurs",auth.currentUser.uid),{nom:profil.nom,photo:profil.photo,couleur:profil.couleur});
-  if($("pPass").value){
-   await updatePassword(auth.currentUser,$("pPass").value);
-   await updateDoc(doc(db,"utilisateurs",auth.currentUser.uid),{mdp:$("pPass").value});
-  }
-  alert("Paramètres enregistrés");ecran()}catch(e){alert(e.message)}};
- if($("saveFacture"))$("saveFacture").onclick=async()=>{
-  const d={adresse:$("fAdresse").value,telephone:$("fTel").value,emailFacture:$("fEmail").value,logo:$("fLogo").value,mentions:$("fMentions").value};
-  await updateDoc(doc(db,"entreprises",entreprise.id),d);Object.assign(entreprise,d);
-  alert("Facture personnalisée enregistrée");ecran()};
-}
-
-onAuthStateChanged(auth,async user=>{
- if(!user)return login();
- if(user.uid===ADMIN)return superAdmin();
- try{
-  const p=await getDoc(doc(db,"utilisateurs",user.uid));
-  if(!p.exists()){
-   await signOut(auth);
-   return login("Ton email existe, mais aucun profil n'est rattaché. L'entreprise a été supprimée ou la création n'est pas allée au bout. Recrée l'entreprise depuis le compte Admin.");
-  }
-  profil=p.data();
-  const e=await getDoc(doc(db,"entreprises",profil.entrepriseId));
-  if(!e.exists()){
-   await signOut(auth);
-   return login("Ton profil existe, mais ton entreprise a été supprimée de la base.");
-  }
-  if(e.data().statut!='active'){
-   await signOut(auth);
-   return login("Ton entreprise est bloquée. Contacte l'administrateur.");
-  }
-  entreprise={id:e.id,...e.data()};vue='dashboard';ecran();
- }catch(err){
-  await signOut(auth);
-  login("Erreur de lecture dans la base : "+err.code+" - vérifie les Règles Firestore.");
- }
+document.getElementById("modalBg").addEventListener("click", (e) => {
+  if (e.target.id === "modalBg") closeModal();
 });
+
+// PWA installable (disparaît après installation)
+function isInstalled() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true ||
+    localStorage.getItem(INSTALL_KEY) === "1"
+  );
+}
+
+function syncInstallButtons() {
+  const hide = isInstalled() || !state.deferredPrompt;
+  ["installBtnLogin", "installBtnTop"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.classList.toggle("hidden", hide);
+  });
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  if (isInstalled()) return;
+  state.deferredPrompt = e;
+  syncInstallButtons();
+});
+
+window.addEventListener("appinstalled", () => {
+  localStorage.setItem(INSTALL_KEY, "1");
+  state.deferredPrompt = null;
+  syncInstallButtons();
+  toast("Gestion installée.");
+});
+
+async function runInstall() {
+  if (!state.deferredPrompt) return;
+  state.deferredPrompt.prompt();
+  const choice = await state.deferredPrompt.userChoice;
+  if (choice.outcome === "accepted") localStorage.setItem(INSTALL_KEY, "1");
+  state.deferredPrompt = null;
+  syncInstallButtons();
+}
+
+document.getElementById("installBtnLogin").addEventListener("click", runInstall);
+document.getElementById("installBtnTop").addEventListener("click", runInstall);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+// App Firebase secondaire (création / suppression Auth sans déconnecter la session courante)
+async function withSecondaryAuth(fn) {
+  const secApp = initializeApp(firebaseConfig, `sec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const secAuth = getAuth(secApp);
+  try {
+    return await fn(secAuth);
+  } finally {
+    await signOut(secAuth).catch(() => {});
+    await deleteApp(secApp).catch(() => {});
+  }
+}
+
+async function createAuthUserSafe(email, password) {
+  const cleanEmail = normEmail(email);
+  return withSecondaryAuth(async (secAuth) => {
+    try {
+      const cred = await createUserWithEmailAndPassword(secAuth, cleanEmail, password);
+      return cred.user.uid;
+    } catch (err) {
+      if (err.code === "auth/email-already-in-use") {
+        const cred = await signInWithEmailAndPassword(secAuth, cleanEmail, password);
+        return cred.user.uid;
+      }
+      throw err;
+    }
+  });
+}
+
+async function deleteAuthUserSafe(email, password) {
+  if (!email || !password) return false;
+  return withSecondaryAuth(async (secAuth) => {
+    try {
+      const cred = await signInWithEmailAndPassword(secAuth, normEmail(email), password);
+      await deleteUser(cred.user);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+// Activités & Journal SYSCOHADA
+async function logActivite(cid, departement, message) {
+  if (!cid) return;
+  await addDoc(collection(db, "entreprises", cid, "activites"), {
+    date: todayStr(),
+    departement,
+    message,
+    auteur: state.profile?.nom || state.user?.email || "Système",
+    createdAt: serverTimestamp()
+  });
+}
+
+async function addJournal(cid, piece, libelle, lignes) {
+  const totalDebit = lignes.reduce((s, l) => s + Number(l.debit || 0), 0);
+  const totalCredit = lignes.reduce((s, l) => s + Number(l.credit || 0), 0);
+  if (Math.round(totalDebit) !== Math.round(totalCredit)) {
+    throw new Error("Écriture comptable non équilibrée.");
+  }
+  await addDoc(collection(db, "entreprises", cid, "journal"), {
+    date: todayStr(),
+    piece,
+    libelle,
+    lignes,
+    totalDebit,
+    totalCredit,
+    createdAt: serverTimestamp()
+  });
+}
+
+// Connexion & AuthState
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  clearLoginError();
+  const btn = document.getElementById("loginBtn");
+  const email = normEmail(document.getElementById("loginEmail").value);
+  const password = document.getElementById("loginPassword").value;
+  btn.disabled = true;
+  btn.textContent = "Connexion...";
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (err) {
+    const map = {
+      "auth/invalid-credential": "E-mail ou mot de passe incorrect.",
+      "auth/user-not-found": "Compte introuvable.",
+      "auth/wrong-password": "Mot de passe incorrect.",
+      "auth/too-many-requests": "Trop de tentatives. Réessayez plus tard."
+    };
+    showLoginError(map[err.code] || `Connexion refusée (${err.code || err.message}).`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Se connecter";
+  }
+});
+
+document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
+document.getElementById("burgerBtn").addEventListener("click", () => {
+  document.getElementById("sidebar").classList.toggle("open");
+});
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) {
+    state.user = null;
+    state.profile = null;
+    state.company = null;
+    document.getElementById("appShell").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    syncInstallButtons();
+    return;
+  }
+
+  try {
+    state.user = user;
+    const isSuper = user.uid === SUPER_ADMIN_UID;
+    const profSnap = await getDoc(doc(db, "utilisateurs", user.uid));
+
+    if (!profSnap.exists() && !isSuper) {
+      showLoginError("Profil utilisateur introuvable dans Firestore.");
+      await signOut(auth);
+      return;
+    }
+
+    state.profile = profSnap.exists()
+      ? { id: profSnap.id, ...profSnap.data() }
+      : { id: user.uid, nom: "Super Admin", email: normEmail(user.email), role: "super_admin" };
+
+    if (isSuper) {
+      state.profile.role = "super_admin";
+      state.company = null;
+    } else {
+      if (state.profile.actif === false) {
+        showLoginError("Votre compte est désactivé.");
+        await signOut(auth);
+        return;
+      }
+      const compSnap = await getDoc(doc(db, "entreprises", state.profile.entrepriseId));
+      if (!compSnap.exists()) {
+        showLoginError("Entreprise ou boutique introuvable.");
+        await signOut(auth);
+        return;
+      }
+      state.company = { id: compSnap.id, ...compSnap.data() };
+      if (state.company.statut === "bloque") {
+        showLoginError("Entreprise bloquée par le Super Admin.");
+        await signOut(auth);
+        return;
+      }
+    }
+
+    clearLoginError();
+    applyThemeColor(state.profile.couleur || state.company?.docStyle?.couleur || "#1d63ed");
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("appShell").classList.remove("hidden");
+    syncInstallButtons();
+
+    const r = state.profile.role;
+    if (r === "super_admin") state.route = "super_admin";
+    else if (r === "commercial") state.route = "commandes";
+    else if (r === "magasinier") state.route = "stock";
+    else if (r === "comptable") state.route = "factures";
+    else state.route = "dashboard";
+
+    await loadAll();
+    renderShell();
+    renderRoute();
+  } catch (err) {
+    showLoginError(`Erreur de chargement : ${err.code || err.message || "accès refusé"}.`);
+    await signOut(auth).catch(() => {});
+  }
+});
+
+function applyThemeColor(hex) {
+  if (!hex) return;
+  document.documentElement.style.setProperty("--brand", hex);
+}
+
+async function loadAll() {
+  if (state.profile.role === "super_admin") {
+    const [eSnap, uSnap] = await Promise.all([
+      getDocs(collection(db, "entreprises")),
+      getDocs(collection(db, "utilisateurs"))
+    ]);
+    state.data.entreprises = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    state.data.utilisateurs = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    return;
+  }
+
+  const cid = state.company.id;
+  const readSub = async (name) => {
+    try {
+      const snap = await getDocs(collection(db, "entreprises", cid, name));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch {
+      return [];
+    }
+  };
+
+  const [departements, clients, produits, commandes, factures, encaissements, journal, activites] =
+    await Promise.all([
+      readSub("departements"),
+      readSub("clients"),
+      readSub("produits"),
+      readSub("commandes"),
+      readSub("factures"),
+      readSub("encaissements"),
+      readSub("journal"),
+      readSub("activites")
+    ]);
+
+  let utilisateurs = [];
+  try {
+    const uSnap = await getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", cid)));
+    utilisateurs = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch {
+    utilisateurs = [];
+  }
+
+  state.data = {
+    ...state.data,
+    utilisateurs,
+    departements,
+    clients,
+    produits,
+    commandes,
+    factures,
+    encaissements,
+    journal,
+    activites
+  };
+}
+
+function getBadges() {
+  const bonsAttente = state.data.commandes.filter((c) => c.statut === "en_attente_magasin").length;
+  const bonsValides = state.data.commandes.filter((c) => c.statut === "valide_magasin").length;
+  const factImpayees = state.data.factures.filter((f) => Number(f.reste || 0) > 0).length;
+  return { bonsAttente, bonsValides, factImpayees };
+}
+
+function renderShell() {
+  const p = state.profile;
+  const c = state.company;
+  const b = getBadges();
+
+  document.getElementById("userName").textContent = p.nom || p.email;
+  document.getElementById("userRole").textContent = p.role + (p.departement ? ` • ${p.departement}` : "");
+  document.getElementById("orgBadge").textContent =
+    p.role === "super_admin" ? "Super Admin" : `${c.nom} (${c.type || "entreprise"})`;
+
+  const avatar = document.getElementById("userAvatar");
+  if (p.photo) {
+    avatar.src = p.photo;
+    avatar.classList.remove("hidden");
+  } else {
+    avatar.classList.add("hidden");
+  }
+
+  const isBoutique = c?.type === "boutique";
+  let items = [];
+
+  if (p.role === "super_admin") {
+    items = [["super_admin", "Entreprises & Boutiques", 0]];
+  } else if (p.role === "patron" && isBoutique) {
+    items = [
+      ["dashboard", "Dashboard Boutique", 0],
+      ["clients", "Clients", 0],
+      ["stock", "Stock (3 étapes)", 0],
+      ["commandes", "Commandes & Bons", b.bonsAttente],
+      ["factures", "Factures & Règlements", b.factImpayees],
+      ["journal", "Journal SYSCOHADA", 0],
+      ["rapports", "Rapports", 0],
+      ["documents", "Modèle Factures/Bons", 0],
+      ["parametres", "Paramètres", 0]
+    ];
+  } else if (p.role === "patron") {
+    items = [
+      ["dashboard", "Vue Patron", 0],
+      ["departements", "Départements & Équipe", 0],
+      ["rapports", "Rapports & Activités", 0],
+      ["documents", "Modèle Factures/Bons", 0],
+      ["parametres", "Paramètres", 0]
+    ];
+  } else if (p.role === "commercial") {
+    items = [
+      ["clients", "Clients", 0],
+      ["commandes", "Commandes & Bons", b.bonsAttente],
+      ["parametres", "Paramètres", 0]
+    ];
+  } else if (p.role === "magasinier") {
+    items = [
+      ["stock", "Stock (3 étapes)", 0],
+      ["commandes", "Bons à valider", b.bonsAttente],
+      ["parametres", "Paramètres", 0]
+    ];
+  } else if (p.role === "comptable") {
+    items = [
+      ["factures", "Bons validés & Factures", b.bonsValides + b.factImpayees],
+      ["journal", "Journal SYSCOHADA", 0],
+      ["rapports", "Rapports", 0],
+      ["parametres", "Paramètres", 0]
+    ];
+  }
+
+  const nav = document.getElementById("navList");
+  nav.innerHTML = "";
+  items.forEach(([key, label, count]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `nav-btn ${state.route === key ? "active" : ""}`;
+    btn.innerHTML = `<span>${label}</span>${count > 0 ? `<span class="notif">${count}</span>` : ""}`;
+    btn.onclick = () => {
+      state.route = key;
+      document.getElementById("sidebar").classList.remove("open");
+      renderShell();
+      renderRoute();
+    };
+    nav.appendChild(btn);
+  });
+}
+
+function renderRoute() {
+  const el = document.getElementById("content");
+  el.className = "content anim-in";
+  const map = {
+    super_admin: renderSuperAdmin,
+    dashboard: renderDashboard,
+    departements: renderDepartements,
+    clients: renderClients,
+    stock: renderStock,
+    commandes: renderCommandes,
+    factures: renderFactures,
+    journal: renderJournal,
+    rapports: renderRapports,
+    documents: renderDocuments,
+    parametres: renderParametres
+  };
+  (map[state.route] || renderDashboard)(el);
+}
+
+// 1. SUPER ADMIN
+function renderSuperAdmin(el) {
+  const list = state.data.entreprises;
+  const actives = list.filter((e) => e.statut !== "bloque");
+  const mrr = actives.reduce((s, e) => s + Number(e.pack || 0), 0);
+
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><small>Clients total</small><strong>${list.length}</strong></div>
+      <div class="kpi"><small>Actifs</small><strong>${actives.length}</strong></div>
+      <div class="kpi"><small>Revenu mensuel</small><strong>${fmt(mrr)}</strong></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Créer une entreprise ou boutique</div></div>
+      <form id="saCreateForm" class="grid-form">
+        <select name="type">
+          <option value="entreprise">Entreprise</option>
+          <option value="boutique">Boutique</option>
+        </select>
+        <input name="nom" placeholder="Nom de la société / boutique" required />
+        <select name="pack">
+          <option value="5000">Pack 5 000 FCFA / mois</option>
+          <option value="15000">Pack 15 000 FCFA / mois</option>
+          <option value="25000">Pack 25 000 FCFA / mois</option>
+        </select>
+        <input name="patronNom" placeholder="Nom du chef / patron" required />
+        <input name="patronEmail" type="email" placeholder="E-mail du chef / patron" required />
+        <input name="patronMdp" type="password" minlength="6" placeholder="Mot de passe de départ" required />
+        <button id="saCreateBtn" class="btn btn-primary" type="submit">Créer</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Liste des clients</div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Nom</th><th>Type</th><th>Pack</th><th>Statut</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${list.map((e) => `
+              <tr>
+                <td><strong>${e.nom}</strong><br><small>${e.email || ""}</small></td>
+                <td><span class="badge b-info">${e.type || "entreprise"}</span></td>
+                <td>${fmt(e.pack)}</td>
+                <td><span class="badge ${e.statut === "bloque" ? "b-err" : "b-ok"}">${e.statut || "actif"}</span></td>
+                <td>
+                  <button class="btn btn-sm btn-outline" onclick="window.__toggleOrg('${e.id}','${e.statut || "actif"}')">
+                    ${e.statut === "bloque" ? "Réactiver" : "Bloquer"}
+                  </button>
+                  <button class="btn btn-sm btn-err" onclick="window.__deleteOrg('${e.id}')">Supprimer tout</button>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("saCreateForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("saCreateBtn");
+    btn.disabled = true;
+    btn.textContent = "Création...";
+    try {
+      const f = new FormData(e.target);
+      const email = normEmail(f.get("patronEmail"));
+      const mdp = f.get("patronMdp");
+      const type = f.get("type");
+      const nom = f.get("nom").trim();
+      const pack = Number(f.get("pack"));
+
+      const compRef = await addDoc(collection(db, "entreprises"), {
+        nom,
+        type,
+        pack,
+        email,
+        statut: "actif",
+        docStyle: { nom, adresse: "", telephone: "", email, logo: "", mentions: "Merci pour votre confiance.", couleur: "#1d63ed" },
+        createdAt: serverTimestamp()
+      });
+
+      const uid = await createAuthUserSafe(email, mdp);
+      await setDoc(doc(db, "utilisateurs", uid), {
+        nom: f.get("patronNom").trim(),
+        email,
+        mdp,
+        role: "patron",
+        departement: "Direction",
+        entrepriseId: compRef.id,
+        photo: "",
+        couleur: "#1d63ed",
+        actif: true
+      });
+
+      e.target.reset();
+      toast("Client créé.");
+      await loadAll();
+      renderSuperAdmin(el);
+    } catch (err) {
+      toast(`Erreur : ${err.code || err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Créer";
+    }
+  });
+}
+
+window.__toggleOrg = async (id, statut) => {
+  const next = statut === "bloque" ? "actif" : "bloque";
+  await updateDoc(doc(db, "entreprises", id), { statut: next });
+  toast(next === "bloque" ? "Entreprise bloquée." : "Entreprise réactivée.");
+  await loadAll();
+  renderSuperAdmin(document.getElementById("content"));
+};
+
+window.__deleteOrg = async (id) => {
+  if (!confirm("Supprimer définitivement l'entreprise, ses données et ses comptes Auth ?")) return;
+  try {
+    const subs = ["departements", "clients", "produits", "commandes", "factures", "encaissements", "journal", "activites"];
+    for (const s of subs) {
+      const snap = await getDocs(collection(db, "entreprises", id, s));
+      for (const d of snap.docs) await deleteDoc(d.ref);
+    }
+    const uSnap = await getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", id)));
+    for (const u of uSnap.docs) {
+      const ud = u.data();
+      await deleteAuthUserSafe(ud.email, ud.mdp);
+      await deleteDoc(u.ref);
+    }
+    await deleteDoc(doc(db, "entreprises", id));
+    toast("Suppression complète effectuée.");
+    await loadAll();
+    renderSuperAdmin(document.getElementById("content"));
+  } catch (err) {
+    toast(`Erreur suppression : ${err.message}`);
+  }
+};
+
+// DASHBOARD PATRON / BOUTIQUE
+function renderDashboard(el) {
+  const ventes = state.data.factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
+  const creances = state.data.factures.reduce((s, f) => s + Number(f.reste || 0), 0);
+  const stockVal = state.data.produits.reduce((s, p) => s + Number(p.qte || 0) * Number(p.prix || 0), 0);
+  const tva = state.data.factures.reduce((s, f) => s + Number(f.tva || 0), 0);
+
+  const byClient = {};
+  state.data.factures.forEach((f) => {
+    byClient[f.clientNom] = (byClient[f.clientNom] || 0) + Number(f.ttc || 0);
+  });
+  const topClients = Object.entries(byClient).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxClient = Math.max(1, ...topClients.map((x) => x[1]));
+
+  const byMonth = {};
+  state.data.factures.forEach((f) => {
+    const m = (f.date || todayStr()).slice(0, 7);
+    byMonth[m] = (byMonth[m] || 0) + Number(f.ttc || 0);
+  });
+  const months = Object.entries(byMonth).sort((a, b) => a[0].localeCompare(b[0]));
+  const maxMonth = Math.max(1, ...months.map((x) => x[1]));
+
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><small>Ventes TTC</small><strong>${fmt(ventes)}</strong></div>
+      <div class="kpi"><small>Créances clients</small><strong>${fmt(creances)}</strong></div>
+      <div class="kpi"><small>Valeur du stock</small><strong>${fmt(stockVal)}</strong></div>
+      <div class="kpi"><small>TVA à reverser</small><strong>${fmt(tva)}</strong></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Évolution des ventes</div></div>
+      ${months.length ? months.map(([m, v]) => `
+        <div class="bar-row">
+          <span>${m}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / maxMonth) * 100)}%"></div></div>
+          <strong>${fmt(v)}</strong>
+        </div>
+      `).join("") : "<p style='color:var(--muted)'>Aucune vente enregistrée.</p>"}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Classement des bons clients</div></div>
+      ${topClients.length ? topClients.map(([n, v]) => `
+        <div class="bar-row">
+          <span>${n}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / maxClient) * 100)}%"></div></div>
+          <strong>${fmt(v)}</strong>
+        </div>
+      `).join("") : "<p style='color:var(--muted)'>Aucun client facturé.</p>"}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Activités récentes des départements</div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Département</th><th>Activité</th><th>Auteur</th></tr></thead>
+          <tbody>
+            ${state.data.activites.slice().reverse().slice(0, 15).map((a) => `
+              <tr><td>${a.date}</td><td><span class="badge b-info">${a.departement}</span></td><td>${a.message}</td><td>${a.auteur}</td></tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// DÉPARTEMENTS & RESPONSABLES
+function renderDepartements(el) {
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Créer un département</div></div>
+      <form id="deptForm" class="grid-form">
+        <input name="nom" placeholder="Ex : Commercial, Magasin, Comptabilité" required />
+        <button class="btn btn-primary" type="submit">Ajouter</button>
+      </form>
+      <div style="margin-top:12px;">
+        ${state.data.departements.map((d) => `<span class="badge b-info" style="margin-right:6px;">${d.nom}</span>`).join("")}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Créer un responsable de département</div></div>
+      <form id="respForm" class="grid-form">
+        <input name="nom" placeholder="Nom complet" required />
+        <input name="email" type="email" placeholder="E-mail" required />
+        <input name="mdp" type="password" minlength="6" placeholder="Mot de passe de départ" required />
+        <select name="role">
+          <option value="commercial">Commercial</option>
+          <option value="magasinier">Magasinier</option>
+          <option value="comptable">Comptable</option>
+        </select>
+        <input name="departement" placeholder="Département (ex : Magasin)" required />
+        <button class="btn btn-primary" type="submit">Créer compte</button>
+      </form>
+    </div>
+  `;
+
+  document.getElementById("deptForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nom = new FormData(e.target).get("nom").trim();
+    await addDoc(collection(db, "entreprises", state.company.id, "departements"), { nom });
+    await logActivite(state.company.id, "Direction", `Département créé : ${nom}`);
+    e.target.reset();
+    toast("Département ajouté.");
+    await loadAll();
+    renderDepartements(el);
+  });
+
+  document.getElementById("respForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const email = normEmail(f.get("email"));
+    const mdp = f.get("mdp");
+    const role = f.get("role");
+    const departement = f.get("departement").trim();
+    const uid = await createAuthUserSafe(email, mdp);
+    await setDoc(doc(db, "utilisateurs", uid), {
+      nom: f.get("nom").trim(),
+      email,
+      mdp,
+      role,
+      departement,
+      entrepriseId: state.company.id,
+      photo: "",
+      couleur: "#1d63ed",
+      actif: true
+    });
+    await logActivite(state.company.id, "Direction", `Compte ${role} créé (${email})`);
+    e.target.reset();
+    toast("Responsable créé.");
+    await loadAll();
+  });
+}
+
+// CLIENTS (Commercial ou Boutique)
+function renderClients(el) {
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Nouveau client</div></div>
+      <form id="clientForm" class="grid-form">
+        <input name="nom" placeholder="Nom du client" required />
+        <input name="telephone" placeholder="Téléphone" />
+        <select name="assujettiTVA">
+          <option value="true">TVA 18% : Oui</option>
+          <option value="false">TVA 18% : Non</option>
+        </select>
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><div class="card-title">Clients</div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Client</th><th>Téléphone</th><th>TVA 18%</th></tr></thead>
+          <tbody>
+            ${state.data.clients.map((c) => `
+              <tr><td><strong>${c.nom}</strong></td><td>${c.telephone || "—"}</td><td>${c.assujettiTVA ? "Oui" : "Non"}</td></tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("clientForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const nom = f.get("nom").trim();
+    await addDoc(collection(db, "entreprises", state.company.id, "clients"), {
+      nom,
+      telephone: (f.get("telephone") || "").trim(),
+      assujettiTVA: f.get("assujettiTVA") === "true"
+    });
+    await logActivite(state.company.id, "Commercial", `Client ajouté : ${nom}`);
+    e.target.reset();
+    toast("Client enregistré.");
+    await loadAll();
+    renderClients(el);
+  });
+}
+
+// STOCK (Assistant 3 étapes + CRUD + alerte stock faible)
+function renderStock(el) {
+  const w = state.wizard;
+  const low = state.data.produits.filter((p) => Number(p.qte || 0) <= Number(p.seuil || 5));
+
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Nouvel stock / Entrée stock de départ (3 étapes)</div>
+        <span class="badge b-info">Étape ${w.step} / 3</span>
+      </div>
+      <div id="wizardBody"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">État du stock ${low.length ? `<span class="badge b-warn">${low.length} stock faible</span>` : ""}</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Produit</th><th>Quantité</th><th>Prix unitaire</th><th>Seuil</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${state.data.produits.map((p) => {
+              const isLow = Number(p.qte || 0) <= Number(p.seuil || 5);
+              return `
+                <tr>
+                  <td><strong>${p.nom}</strong></td>
+                  <td><span class="badge ${isLow ? "b-warn" : "b-ok"}">${p.qte}</span></td>
+                  <td>${fmt(p.prix)}</td>
+                  <td>${p.seuil || 5}</td>
+                  <td>
+                    <button class="btn btn-sm btn-outline" onclick="window.__editProd('${p.id}')">Modifier</button>
+                    <button class="btn btn-sm btn-err" onclick="window.__delProd('${p.id}')">Supprimer</button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const body = document.getElementById("wizardBody");
+  if (w.step === 1) {
+    body.innerHTML = `
+      <div class="grid-form">
+        <div class="field"><label>Combien de produits vendez-vous ?</label><input id="wCount" type="number" min="1" max="30" value="${w.count}" /></div>
+        <div style="align-self:end;margin-bottom:12px;"><button id="wNext1" class="btn btn-primary">Suivant</button></div>
+      </div>
+    `;
+    document.getElementById("wNext1").onclick = () => {
+      w.count = Math.max(1, Math.min(30, Number(document.getElementById("wCount").value || 1)));
+      w.names = Array.from({ length: w.count }, (_, i) => w.names[i] || "");
+      w.step = 2;
+      renderStock(el);
+    };
+  } else if (w.step === 2) {
+    body.innerHTML = `
+      <div class="grid-form">
+        ${w.names.map((n, i) => `<input class="w-name" data-i="${i}" value="${n}" placeholder="Nom produit ${i + 1}" required />`).join("")}
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;">
+        <button id="wBack2" class="btn btn-outline">Retour</button>
+        <button id="wNext2" class="btn btn-primary">Suivant</button>
+      </div>
+    `;
+    document.getElementById("wBack2").onclick = () => { w.step = 1; renderStock(el); };
+    document.getElementById("wNext2").onclick = () => {
+      const inputs = [...document.querySelectorAll(".w-name")];
+      w.names = inputs.map((inp, i) => inp.value.trim() || `Produit ${i + 1}`);
+      w.items = w.names.map((nom, i) => ({
+        nom,
+        qte: w.items[i]?.qte ?? 10,
+        prix: w.items[i]?.prix ?? 1000,
+        seuil: w.items[i]?.seuil ?? 5
+      }));
+      w.step = 3;
+      renderStock(el);
+    };
+  } else {
+    body.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Produit</th><th>Qté départ</th><th>Prix FCFA</th><th>Seuil alerte</th></tr></thead>
+          <tbody>
+            ${w.items.map((it, i) => `
+              <tr>
+                <td><strong>${it.nom}</strong></td>
+                <td><input type="number" min="0" class="w-qte" data-i="${i}" value="${it.qte}" /></td>
+                <td><input type="number" min="0" class="w-prix" data-i="${i}" value="${it.prix}" /></td>
+                <td><input type="number" min="0" class="w-seuil" data-i="${i}" value="${it.seuil}" /></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;">
+        <button id="wBack3" class="btn btn-outline">Retour</button>
+        <button id="wSave" class="btn btn-ok">Enregistrer</button>
+      </div>
+    `;
+    document.getElementById("wBack3").onclick = () => { w.step = 2; renderStock(el); };
+    document.getElementById("wSave").onclick = async () => {
+      const qtes = [...document.querySelectorAll(".w-qte")];
+      const prixs = [...document.querySelectorAll(".w-prix")];
+      const seuils = [...document.querySelectorAll(".w-seuil")];
+      for (let i = 0; i < w.items.length; i++) {
+        await addDoc(collection(db, "entreprises", state.company.id, "produits"), {
+          nom: w.items[i].nom,
+          qte: Number(qtes[i].value || 0),
+          prix: Number(prixs[i].value || 0),
+          seuil: Number(seuils[i].value || 5)
+        });
+      }
+      await logActivite(state.company.id, "Magasin", `Entrée stock de départ (${w.items.length} produits)`);
+      state.wizard = { step: 1, count: 3, names: [], items: [] };
+      toast("Stock enregistré.");
+      await loadAll();
+      renderStock(el);
+    };
+  }
+}
+
+window.__editProd = (id) => {
+  const p = state.data.produits.find((x) => x.id === id);
+  if (!p) return;
+  openModal(`
+    <div class="card-head"><div class="card-title">Modifier ${p.nom}</div><button class="btn btn-sm btn-outline" onclick="window.__closeModal()">Fermer</button></div>
+    <form id="editProdForm" class="grid-form">
+      <input name="nom" value="${p.nom}" required />
+      <input name="qte" type="number" min="0" value="${p.qte}" required />
+      <input name="prix" type="number" min="0" value="${p.prix}" required />
+      <input name="seuil" type="number" min="0" value="${p.seuil || 5}" required />
+      <button class="btn btn-primary" type="submit">Valider</button>
+    </form>
+  `);
+  document.getElementById("editProdForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    await updateDoc(doc(db, "entreprises", state.company.id, "produits", id), {
+      nom: f.get("nom").trim(),
+      qte: Number(f.get("qte")),
+      prix: Number(f.get("prix")),
+      seuil: Number(f.get("seuil"))
+    });
+    closeModal();
+    toast("Produit mis à jour.");
+    await loadAll();
+    renderStock(document.getElementById("content"));
+  });
+};
+window.__closeModal = closeModal;
+
+window.__delProd = async (id) => {
+  if (!confirm("Supprimer ce produit ?")) return;
+  await deleteDoc(doc(db, "entreprises", state.company.id, "produits", id));
+  toast("Produit supprimé.");
+  await loadAll();
+  renderStock(document.getElementById("content"));
+};
+
+// COMMANDES & BONS D'ENLÈVEMENT (BON-xxxxxx)
+function renderCommandes(el) {
+  const canCreate = state.profile.role === "commercial" || (state.profile.role === "patron" && state.company.type === "boutique");
+  const canValidateStock = state.profile.role === "magasinier" || (state.profile.role === "patron" && state.company.type === "boutique");
+
+  const filtered = state.data.commandes.filter((c) =>
+    !state.searchBon || String(c.bonNum || "").toLowerCase().includes(state.searchBon.toLowerCase())
+  );
+
+  el.innerHTML = `
+    ${canCreate ? `
+      <div class="card">
+        <div class="card-head"><div class="card-title">Créer une commande &amp; bon d'enlèvement</div></div>
+        <form id="cmdForm" class="grid-form">
+          <select name="clientId" required>
+            <option value="">Client...</option>
+            ${state.data.clients.map((c) => `<option value="${c.id}">${c.nom}</option>`).join("")}
+          </select>
+          <select name="prodId" required>
+            <option value="">Produit...</option>
+            ${state.data.produits.map((p) => `<option value="${p.id}">${p.nom} (Stock: ${p.qte})</option>`).join("")}
+          </select>
+          <input name="qte" type="number" min="1" value="1" required />
+          <button class="btn btn-primary" type="submit">Valider commande</button>
+        </form>
+      </div>
+    ` : ""}
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Bons d'enlèvement</div>
+        <input id="searchBonInput" placeholder="Rechercher BON-xxxxxx" value="${state.searchBon}" style="max-width:240px;" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th>HT</th><th>Statut</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${filtered.map((c) => `
+              <tr>
+                <td><strong>${c.bonNum}</strong></td>
+                <td>${c.clientNom}</td>
+                <td>${c.prodNom}</td>
+                <td>${c.qte}</td>
+                <td>${fmt(c.ht)}</td>
+                <td><span class="badge ${c.statut === "valide_magasin" ? "b-ok" : "b-warn"}">${c.statut}</span></td>
+                <td>
+                  <button class="btn btn-sm btn-outline" onclick="window.__printBon('${c.id}')">Imprimer</button>
+                  ${canValidateStock && c.statut === "en_attente_magasin"
+                    ? `<button class="btn btn-sm btn-ok" onclick="window.__validerStock('${c.id}')">Valider sortie stock</button>`
+                    : ""}
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("searchBonInput").addEventListener("input", (e) => {
+    state.searchBon = e.target.value;
+    renderCommandes(el);
+  });
+
+  const form = document.getElementById("cmdForm");
+  if (form) {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const client = state.data.clients.find((x) => x.id === f.get("clientId"));
+      const prod = state.data.produits.find((x) => x.id === f.get("prodId"));
+      const qte = Number(f.get("qte"));
+      if (!client || !prod) return;
+      if (Number(prod.qte || 0) < qte) {
+        toast("Stock insuffisant pour créer cette commande.");
+        return;
+      }
+      const bonNum = codeGen("BON");
+      await addDoc(collection(db, "entreprises", state.company.id, "commandes"), {
+        bonNum,
+        date: todayStr(),
+        clientId: client.id,
+        clientNom: client.nom,
+        assujettiTVA: Boolean(client.assujettiTVA),
+        prodId: prod.id,
+        prodNom: prod.nom,
+        qte,
+        prix: Number(prod.prix || 0),
+        ht: qte * Number(prod.prix || 0),
+        statut: "en_attente_magasin",
+        factureGeneree: false
+      });
+      await logActivite(state.company.id, "Commercial", `Commande ${bonNum} (${qte} ${prod.nom} pour ${client.nom})`);
+      toast(`Bon ${bonNum} envoyé au Magasin.`);
+      await loadAll();
+      renderShell();
+      renderCommandes(el);
+    });
+  }
+}
+
+window.__validerStock = async (cmdId) => {
+  const cmd = state.data.commandes.find((x) => x.id === cmdId);
+  if (!cmd || cmd.statut !== "en_attente_magasin") return;
+  const prodRef = doc(db, "entreprises", state.company.id, "produits", cmd.prodId);
+  const cmdRef = doc(db, "entreprises", state.company.id, "commandes", cmd.id);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const cSnap = await tx.get(cmdRef);
+      const pSnap = await tx.get(prodRef);
+      if (!cSnap.exists() || !pSnap.exists()) throw new Error("Données introuvables.");
+      const cData = cSnap.data();
+      const pData = pSnap.data();
+      if (cData.statut !== "en_attente_magasin") throw new Error("Bon déjà validé.");
+      const nextQte = Number(pData.qte || 0) - Number(cData.qte || 0);
+      if (nextQte < 0) throw new Error("Stock insuffisant.");
+      tx.update(prodRef, { qte: nextQte });
+      tx.update(cmdRef, { statut: "valide_magasin" });
+    });
+    await logActivite(state.company.id, "Magasin", `Sortie stock validée pour ${cmd.bonNum}`);
+    toast("Sortie stock validée, bon transmis au Comptable.");
+    await loadAll();
+    renderShell();
+    renderCommandes(document.getElementById("content"));
+  } catch (err) {
+    toast(err.message);
+  }
+};
+
+window.__printBon = (cmdId) => {
+  const c = state.data.commandes.find((x) => x.id === cmdId);
+  const st = state.company.docStyle || {};
+  if (!c) return;
+  openModal(`
+    <div style="border-bottom:2px solid ${st.couleur || "#1d63ed"};padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;">
+      <div>
+        ${st.logo ? `<img src="${st.logo}" style="max-height:48px;display:block;margin-bottom:6px;" />` : ""}
+        <strong>${st.nom || state.company.nom}</strong><br><small>${st.adresse || ""} • ${st.telephone || ""}</small>
+      </div>
+      <div style="text-align:right;"><strong>${c.bonNum}</strong><br><small>${c.date}</small></div>
+    </div>
+    <p><strong>Client :</strong> ${c.clientNom}</p>
+    <p><strong>Article :</strong> ${c.prodNom} — Qté : ${c.qte} — HT : ${fmt(c.ht)}</p>
+    <p style="margin-top:14px;color:var(--muted);font-size:0.84rem;">${st.mentions || ""}</p>
+    <div class="no-print" style="margin-top:14px;display:flex;gap:8px;">
+      <button class="btn btn-primary" onclick="window.print()">Imprimer</button>
+      <button class="btn btn-outline" onclick="window.__closeModal()">Fermer</button>
+    </div>
+  `);
+};
+
+// FACTURES & RÈGLEMENTS (FAC-xxxxxx)
+function renderFactures(el) {
+  const bonsValides = state.data.commandes.filter((c) => c.statut === "valide_magasin" && !c.factureGeneree);
+  const filtered = state.data.factures.filter((f) =>
+    !state.searchFacture || String(f.facNum || "").toLowerCase().includes(state.searchFacture.toLowerCase())
+  );
+
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Bons validés par le Magasin (prêts pour facturation)</div></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bon</th><th>Client</th><th>HT</th><th>TVA 18%</th><th>Action</th></tr></thead>
+          <tbody>
+            ${bonsValides.map((b) => `
+              <tr>
+                <td><strong>${b.bonNum}</strong></td>
+                <td>${b.clientNom}</td>
+                <td>${fmt(b.ht)}</td>
+                <td>${b.assujettiTVA ? "Oui" : "Non"}</td>
+                <td><button class="btn btn-sm btn-primary" onclick="window.__genFacture('${b.id}')">Générer facture</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Factures</div>
+        <input id="searchFacInput" placeholder="Rechercher FAC-xxxxxx" value="${state.searchFacture}" style="max-width:240px;" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Facture</th><th>Client</th><th>HT</th><th>TVA</th><th>TTC</th><th>Reste</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${filtered.map((f) => `
+              <tr>
+                <td><strong>${f.facNum}</strong></td>
+                <td>${f.clientNom}</td>
+                <td>${fmt(f.ht)}</td>
+                <td>${fmt(f.tva)}</td>
+                <td><strong>${fmt(f.ttc)}</strong></td>
+                <td><span class="badge ${Number(f.reste) > 0 ? "b-warn" : "b-ok"}">${fmt(f.reste)}</span></td>
+                <td>
+                  <button class="btn btn-sm btn-outline" onclick="window.__printFac('${f.id}')">Imprimer</button>
+                  ${Number(f.reste) > 0 ? `<button class="btn btn-sm btn-ok" onclick="window.__reglerFac('${f.id}')">RÉGLER</button>` : ""}
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("searchFacInput").addEventListener("input", (e) => {
+    state.searchFacture = e.target.value;
+    renderFactures(el);
+  });
+}
+
+window.__genFacture = async (bonId) => {
+  const bon = state.data.commandes.find((x) => x.id === bonId);
+  if (!bon || bon.factureGeneree) return;
+  const ht = Number(bon.ht || 0);
+  const tva = bon.assujettiTVA ? Math.round(ht * TVA_RATE) : 0;
+  const ttc = ht + tva;
+  const facNum = codeGen("FAC");
+
+  await addDoc(collection(db, "entreprises", state.company.id, "factures"), {
+    facNum,
+    bonNum: bon.bonNum,
+    date: todayStr(),
+    clientId: bon.clientId,
+    clientNom: bon.clientNom,
+    ht,
+    tva,
+    ttc,
+    paye: 0,
+    reste: ttc
+  });
+
+  const lignes = bon.assujettiTVA
+    ? [
+        { compte: "411", debit: ttc, credit: 0 },
+        { compte: "701", debit: 0, credit: ht },
+        { compte: "443", debit: 0, credit: tva }
+      ]
+    : [
+        { compte: "411", debit: ttc, credit: 0 },
+        { compte: "701", debit: 0, credit: ht }
+      ];
+
+  await addJournal(state.company.id, facNum, `Facture ${facNum} (${bon.clientNom})`, lignes);
+  await updateDoc(doc(db, "entreprises", state.company.id, "commandes", bon.id), { factureGeneree: true });
+  await logActivite(state.company.id, "Comptabilité", `Facture ${facNum} générée`);
+  toast(`Facture ${facNum} créée.`);
+  await loadAll();
+  renderShell();
+  renderFactures(document.getElementById("content"));
+};
+
+window.__reglerFac = (facId) => {
+  const f = state.data.factures.find((x) => x.id === facId);
+  if (!f) return;
+  openModal(`
+    <div class="card-head"><div class="card-title">Régler ${f.facNum} (Reste : ${fmt(f.reste)})</div><button class="btn btn-sm btn-outline" onclick="window.__closeModal()">Fermer</button></div>
+    <form id="regForm" class="grid-form">
+      <input name="montant" type="number" min="1" max="${f.reste}" value="${f.reste}" required />
+      <select name="mode">
+        <option value="Espèces">Espèces</option>
+        <option value="Flooz">Flooz</option>
+        <option value="T-Money">T-Money</option>
+        <option value="Virement">Virement</option>
+      </select>
+      <button class="btn btn-ok" type="submit">Valider règlement</button>
+    </form>
+  `);
+  document.getElementById("regForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const montant = Math.min(Number(f.reste), Math.max(1, Number(form.get("montant"))));
+    const mode = form.get("mode");
+    const compte = mode === "Espèces" ? "571" : "521";
+
+    await addDoc(collection(db, "entreprises", state.company.id, "encaissements"), {
+      facNum: f.facNum,
+      clientNom: f.clientNom,
+      mode,
+      montant,
+      date: todayStr()
+    });
+    await updateDoc(doc(db, "entreprises", state.company.id, "factures", f.id), {
+      paye: Number(f.paye || 0) + montant,
+      reste: Math.max(0, Number(f.reste || 0) - montant)
+    });
+    await addJournal(state.company.id, `REG-${f.facNum}`, `Règlement ${mode} — ${f.facNum}`, [
+      { compte, debit: montant, credit: 0 },
+      { compte: "411", debit: 0, credit: montant }
+    ]);
+    await logActivite(state.company.id, "Comptabilité", `Règlement ${fmt(montant)} (${mode}) sur ${f.facNum}`);
+    closeModal();
+    toast("Règlement enregistré.");
+    await loadAll();
+    renderShell();
+    renderFactures(document.getElementById("content"));
+  });
+};
+
+window.__printFac = (facId) => {
+  const f = state.data.factures.find((x) => x.id === facId);
+  const st = state.company.docStyle || {};
+  if (!f) return;
+  openModal(`
+    <div style="border-bottom:2px solid ${st.couleur || "#1d63ed"};padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;">
+      <div>
+        ${st.logo ? `<img src="${st.logo}" style="max-height:48px;display:block;margin-bottom:6px;" />` : ""}
+        <strong>${st.nom || state.company.nom}</strong><br><small>${st.adresse || ""} • ${st.telephone || ""}</small>
+      </div>
+      <div style="text-align:right;"><strong>${f.facNum}</strong><br><small>${f.date}</small></div>
+    </div>
+    <p><strong>Client :</strong> ${f.clientNom}</p>
+    <p>HT : ${fmt(f.ht)} • TVA : ${fmt(f.tva)} • <strong>TTC : ${fmt(f.ttc)}</strong></p>
+    <p>Payé : ${fmt(f.paye)} • Reste : ${fmt(f.reste)}</p>
+    <p style="margin-top:14px;color:var(--muted);font-size:0.84rem;">${st.mentions || ""}</p>
+    <div class="no-print" style="margin-top:14px;display:flex;gap:8px;">
+      <button class="btn btn-primary" onclick="window.print()">Imprimer</button>
+      <button class="btn btn-outline" onclick="window.__closeModal()">Fermer</button>
+    </div>
+  `);
+};
+
+// JOURNAL SYSCOHADA
+function renderJournal(el) {
+  const d = state.data.journal.reduce((s, r) => s + Number(r.totalDebit || 0), 0);
+  const c = state.data.journal.reduce((s, r) => s + Number(r.totalCredit || 0), 0);
+  el.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><small>Total Débits</small><strong>${fmt(d)}</strong></div>
+      <div class="kpi"><small>Total Crédits</small><strong>${fmt(c)}</strong></div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Comptes</th><th>Montant</th></tr></thead>
+          <tbody>
+            ${state.data.journal.map((r) => `
+              <tr>
+                <td>${r.date}</td>
+                <td><strong>${r.piece}</strong></td>
+                <td>${r.libelle}</td>
+                <td>${(r.lignes || []).map((l) => `${l.compte} (${l.debit ? "D" : "C"})`).join(", ")}</td>
+                <td>${fmt(r.totalDebit)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// RAPPORTS
+function renderRapports(el) {
+  renderDashboard(el);
+}
+
+// MODÈLE FACTURES / BONS
+function renderDocuments(el) {
+  const st = state.company.docStyle || {};
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Personnaliser factures &amp; bons</div></div>
+      <form id="docForm" class="grid-form">
+        <input name="nom" value="${st.nom || state.company.nom || ""}" placeholder="Nom commercial" required />
+        <input name="adresse" value="${st.adresse || ""}" placeholder="Adresse" />
+        <input name="telephone" value="${st.telephone || ""}" placeholder="Téléphone" />
+        <input name="email" value="${st.email || ""}" placeholder="E-mail" />
+        <input name="logo" value="${st.logo || ""}" placeholder="Lien logo (URL)" />
+        <input name="couleur" type="color" value="${st.couleur || "#1d63ed"}" />
+        <input name="mentions" value="${st.mentions || ""}" placeholder="Mentions légales" />
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+      </form>
+    </div>
+  `;
+  document.getElementById("docForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const docStyle = {
+      nom: f.get("nom").trim(),
+      adresse: (f.get("adresse") || "").trim(),
+      telephone: (f.get("telephone") || "").trim(),
+      email: normEmail(f.get("email")),
+      logo: (f.get("logo") || "").trim(),
+      couleur: f.get("couleur") || "#1d63ed",
+      mentions: (f.get("mentions") || "").trim()
+    };
+    await updateDoc(doc(db, "entreprises", state.company.id), { docStyle });
+    state.company.docStyle = docStyle;
+    applyThemeColor(docStyle.couleur);
+    toast("Modèle enregistré.");
+  });
+}
+
+// PARAMÈTRES UTILISATEUR (nom, photo, couleur, mot de passe)
+function renderParametres(el) {
+  const p = state.profile;
+  el.innerHTML = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Mes paramètres</div></div>
+      <form id="profForm" class="grid-form">
+        <input name="nom" value="${p.nom || ""}" placeholder="Nom" required />
+        <input name="photo" value="${p.photo || ""}" placeholder="Lien photo (URL)" />
+        <input name="couleur" type="color" value="${p.couleur || "#1d63ed"}" />
+        <button class="btn btn-primary" type="submit">Enregistrer profil</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Changer mon mot de passe</div></div>
+      <form id="passForm" class="grid-form">
+        <input name="currentPass" type="password" placeholder="Mot de passe actuel" required />
+        <input name="newPass" type="password" minlength="6" placeholder="Nouveau mot de passe" required />
+        <button class="btn btn-ok" type="submit">Mettre à jour</button>
+      </form>
+    </div>
+  `;
+
+  document.getElementById("profForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const nom = f.get("nom").trim();
+    const photo = (f.get("photo") || "").trim();
+    const couleur = f.get("couleur") || "#1d63ed";
+    await updateDoc(doc(db, "utilisateurs", state.user.uid), { nom, photo, couleur });
+    state.profile = { ...state.profile, nom, photo, couleur };
+    applyThemeColor(couleur);
+    renderShell();
+    toast("Profil mis à jour.");
+  });
+
+  document.getElementById("passForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const currentPass = f.get("currentPass");
+    const newPass = f.get("newPass");
+    try {
+      const cred = EmailAuthProvider.credential(normEmail(state.user.email), currentPass);
+      await reauthenticateWithCredential(state.user, cred);
+      await updatePassword(state.user, newPass);
+      await updateDoc(doc(db, "utilisateurs", state.user.uid), { mdp: newPass });
+      e.target.reset();
+      toast("Mot de passe modifié.");
+    } catch (err) {
+      toast(`Échec : ${err.code || err.message}`);
+    }
+  });
+}
