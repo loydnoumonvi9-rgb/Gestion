@@ -6,237 +6,37 @@
   <title>Gestion</title>
   <meta name="theme-color" content="#1d63ed" />
   <link rel="manifest" href="./manifest.json" />
-  <style>
-    :root {
-      --brand: #1d63ed;
-      --brand-dark: #0b2e6d;
-      --brand-soft: #eaf1ff;
-      --bg: #f3f6fb;
-      --surface: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --ok: #0d9488;
-      --warn: #d97706;
-      --err: #dc2626;
-      --radius: 14px;
-      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-      overflow-x: hidden;
-    }
-    .hidden { display: none !important; }
-    @keyframes fadeSlide {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .anim-in { animation: fadeSlide 0.28s ease both; }
-
-    /* Connexion style Instagram épuré + split bleu/blanc */
-    .auth-shell {
-      min-height: 100vh;
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-    }
-    .auth-left {
-      background: linear-gradient(145deg, var(--brand-dark) 0%, var(--brand) 100%);
-      color: #fff;
-      padding: 48px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-    .auth-left h1 { font-size: 2.6rem; letter-spacing: -0.02em; }
-    .auth-left p { color: rgba(255,255,255,0.88); margin-top: 8px; }
-    .auth-kpis {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      background: rgba(255,255,255,0.14);
-      border: 1px solid rgba(255,255,255,0.24);
-      border-radius: var(--radius);
-      padding: 16px;
-    }
-    .auth-kpis div strong { display: block; font-size: 1rem; }
-    .auth-kpis div span { font-size: 0.78rem; opacity: 0.85; }
-    .auth-right {
-      background: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 28px;
-    }
-    .auth-card {
-      width: 100%;
-      max-width: 390px;
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 32px 28px;
-      box-shadow: var(--shadow);
-      background: #fff;
-    }
-    .logo-row { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.35rem; }
-    .logo-box {
-      width: 38px; height: 38px; border-radius: 11px;
-      background: var(--brand); color: #fff;
-      display: grid; place-items: center; font-size: 1.1rem;
-    }
-    .auth-err {
-      background: #fee2e2; color: var(--err); border: 1px solid #fca5a5;
-      padding: 10px 12px; border-radius: 10px; margin: 14px 0; font-size: 0.88rem;
-    }
-
-    /* Shell App */
-    .app-shell { display: flex; min-height: 100vh; }
-    .sidebar {
-      width: 264px; flex-shrink: 0;
-      background: linear-gradient(180deg, var(--brand-dark) 0%, #081e47 100%);
-      color: #fff; display: flex; flex-direction: column;
-      position: sticky; top: 0; height: 100vh; z-index: 120;
-    }
-    .sidebar-head { padding: 18px; border-bottom: 1px solid rgba(255,255,255,0.14); }
-    .pill-org {
-      margin-top: 8px; display: inline-block; font-size: 0.75rem;
-      padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.16);
-    }
-    .nav-list { padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex: 1; }
-    .nav-btn {
-      width: 100%; border: none; background: transparent; color: rgba(255,255,255,0.85);
-      padding: 10px 12px; border-radius: 10px; cursor: pointer; text-align: left;
-      font-size: 0.9rem; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      transition: transform 0.15s, background 0.15s;
-    }
-    .nav-btn:hover { background: rgba(255,255,255,0.12); color: #fff; transform: translateX(2px); }
-    .nav-btn.active { background: var(--brand); color: #fff; font-weight: 700; }
-    .notif {
-      background: #ef4444; color: #fff; font-size: 0.72rem; font-weight: 800;
-      padding: 2px 7px; border-radius: 999px;
-    }
-    .sidebar-foot { padding: 14px; border-top: 1px solid rgba(255,255,255,0.14); display: grid; gap: 8px; font-size: 0.82rem; }
-
-    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .topbar {
-      height: 64px; background: #fff; border-bottom: 1px solid var(--border);
-      padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      position: sticky; top: 0; z-index: 60;
-    }
-    .topbar-left, .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .burger { display: none; border: 1px solid var(--border); background: #fff; border-radius: 9px; padding: 8px 11px; cursor: pointer; font-size: 1rem; }
-
-    .content { padding: 20px; max-width: 1360px; width: 100%; margin: 0 auto; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 16px; }
-    .kpi {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 16px; box-shadow: var(--shadow); animation: fadeSlide 0.25s ease both;
-    }
-    .kpi small { color: var(--muted); font-size: 0.76rem; font-weight: 700; text-transform: uppercase; }
-    .kpi strong { display: block; font-size: 1.32rem; color: var(--brand-dark); margin-top: 6px; }
-
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 18px; box-shadow: var(--shadow); margin-bottom: 16px; animation: fadeSlide 0.25s ease both;
-    }
-    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-    .card-title { font-size: 1rem; font-weight: 700; }
-
-    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
-    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-    .field label { font-size: 0.8rem; font-weight: 600; color: #334155; }
-    input, select, textarea {
-      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px;
-      font-size: 0.92rem; background: #fff; color: var(--text);
-    }
-    input:focus, select:focus, textarea:focus { outline: 2px solid rgba(29,99,237,0.22); border-color: var(--brand); }
-
-    .btn {
-      border: none; border-radius: 10px; padding: 10px 14px; font-weight: 700;
-      cursor: pointer; font-size: 0.86rem; display: inline-flex; align-items: center; gap: 6px;
-      transition: transform 0.12s, opacity 0.15s;
-    }
-    .btn:active { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: var(--brand); color: #fff; }
-    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: var(--text); }
-    .btn-ok { background: var(--ok); color: #fff; }
-    .btn-warn { background: var(--warn); color: #fff; }
-    .btn-err { background: var(--err); color: #fff; }
-    .btn-sm { padding: 6px 10px; font-size: 0.78rem; }
-
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
-    th { background: #f8fafc; color: #475569; font-size: 0.75rem; text-transform: uppercase; }
-
-    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }
-    .b-ok { background: #ccfbf1; color: var(--ok); }
-    .b-warn { background: #fef3c7; color: var(--warn); }
-    .b-err { background: #fee2e2; color: var(--err); }
-    .b-info { background: var(--brand-soft); color: var(--brand); }
-
-    .bar-row { display: grid; grid-template-columns: 110px 1fr 120px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.84rem; }
-    .bar-track { height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; background: var(--brand); border-radius: 999px; }
-
-    .modal-bg {
-      position: fixed; inset: 0; background: rgba(15,23,42,0.58);
-      display: grid; place-items: center; z-index: 300; padding: 14px;
-    }
-    .modal-box {
-      background: #fff; border-radius: 16px; max-width: 720px; width: 100%;
-      max-height: 90vh; overflow-y: auto; padding: 22px; animation: fadeSlide 0.2s ease both;
-    }
-    .toast {
-      position: fixed; bottom: 18px; right: 18px; z-index: 999;
-      background: var(--brand-dark); color: #fff; padding: 12px 16px; border-radius: 12px;
-      box-shadow: 0 10px 26px rgba(0,0,0,0.22); font-size: 0.88rem;
-    }
-
-    @media (max-width: 980px) {
-      .auth-shell { grid-template-columns: 1fr; }
-      .auth-left { display: none; }
-      .burger { display: inline-flex; }
-      .sidebar {
-        position: fixed; left: -274px; transition: left 0.22s ease;
-        max-height: 100vh; overflow-y: auto;
-      }
-      .sidebar.open { left: 0; }
-    }
-    @media print {
-      .sidebar, .topbar, .no-print, .toast, .modal-bg { display: none !important; }
-      .content { padding: 0; }
-    }
-  </style>
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
+  <!-- Écran de connexion (split bleu/blanc + carte épurée) -->
   <section id="loginView" class="auth-shell">
     <div class="auth-left">
-      <div class="logo-row"><div class="logo-box">G</div><span>Gestion</span></div>
+      <div class="logo-row">
+        <div class="logo-box">G</div>
+        <span>Gestion</span>
+      </div>
       <div>
         <h1>Gestion</h1>
-        <p>Pilotage multi-départements, stock, facturation et comptabilité SYSCOHADA.</p>
+        <p>Pilotage multi-départements, stock transactionnel, facturation et journal SYSCOHADA.</p>
       </div>
       <div class="auth-kpis">
         <div><strong>FCFA</strong><span>Devise locale</span></div>
-        <div><strong>Flux auto</strong><span>BL &amp; Compta</span></div>
+        <div><strong>Flux auto</strong><span>BON &amp; FAC</span></div>
         <div><strong>PWA</strong><span>Installable</span></div>
       </div>
     </div>
 
     <div class="auth-right">
-      <div class="auth-card anim-in">
-        <div class="logo-row" style="margin-bottom:16px;">
+      <div class="auth-card anim-enter">
+        <div class="logo-row auth-card-logo">
           <div class="logo-box">G</div>
-          <span style="color:var(--brand-dark);">Gestion</span>
+          <span class="brand-text">Gestion</span>
         </div>
-        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:12px;">Connectez-vous à votre espace.</p>
-        <div id="loginError" class="auth-err hidden"></div>
+        <p class="auth-sub">Connectez-vous à votre espace.</p>
+        <div id="loginError" class="auth-err hidden" role="alert"></div>
 
-        <form id="loginForm">
+        <form id="loginForm" novalidate>
           <div class="field">
             <label for="loginEmail">E-mail</label>
             <input id="loginEmail" type="email" required autocomplete="email" placeholder="nom@exemple.com" />
@@ -245,52 +45,57 @@
             <label for="loginPassword">Mot de passe</label>
             <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" />
           </div>
-          <button id="loginBtn" type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Se connecter</button>
+          <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Se connecter</button>
         </form>
 
-        <button id="installBtnLogin" type="button" class="btn btn-outline hidden" style="width:100%;justify-content:center;margin-top:12px;">
+        <button id="installBtnLogin" type="button" class="btn btn-outline btn-block hidden mt-12">
           Installer Gestion
         </button>
       </div>
     </div>
   </section>
 
+  <!-- Coque principale de l'application -->
   <div id="appShell" class="app-shell hidden">
-    <aside id="sidebar" class="sidebar">
+    <aside id="sidebar" class="sidebar" aria-label="Navigation principale">
       <div class="sidebar-head">
-        <div class="logo-row"><div class="logo-box">G</div><span>Gestion</span></div>
+        <div class="logo-row">
+          <div class="logo-box">G</div>
+          <span>Gestion</span>
+        </div>
         <div id="orgBadge" class="pill-org">Gestion</div>
       </div>
       <nav id="navList" class="nav-list"></nav>
       <div class="sidebar-foot">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <img id="userAvatar" src="" alt="" class="hidden" style="width:32px;height:32px;border-radius:50%;object-fit:cover;" />
-          <div>
-            <div id="userName" style="font-weight:700;">—</div>
-            <div id="userRole" style="opacity:0.8;font-size:0.76rem;">—</div>
+        <div class="user-row">
+          <img id="userAvatar" src="" alt="" class="avatar hidden" />
+          <div class="user-meta">
+            <div id="userName" class="user-name">—</div>
+            <div id="userRole" class="user-role">—</div>
           </div>
         </div>
-        <button id="logoutBtn" type="button" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;">Déconnexion</button>
+        <button id="logoutBtn" type="button" class="btn btn-outline btn-sm btn-block">Déconnexion</button>
       </div>
     </aside>
 
     <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="burgerBtn" type="button" class="burger">☰</button>
+          <button id="burgerBtn" type="button" class="burger" aria-label="Menu">☰</button>
           <strong id="pageTitle">Gestion</strong>
         </div>
         <div class="topbar-right">
-          <span id="currencyBadge" class="badge b-info">FCFA</span>
+          <span class="badge b-info">FCFA</span>
           <button id="installBtnTop" type="button" class="btn btn-primary btn-sm hidden">Installer Gestion</button>
         </div>
       </header>
-      <main id="content" class="content"></main>
+      <main id="content" class="content anim-enter"></main>
     </div>
   </div>
 
+  <!-- Modale & Toast -->
   <div id="modalBg" class="modal-bg hidden">
-    <div id="modalBox" class="modal-box"></div>
+    <div id="modalBox" class="modal-box anim-pop"></div>
   </div>
   <div id="toast" class="toast hidden"></div>
 
