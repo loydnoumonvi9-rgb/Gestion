@@ -9,72 +9,56 @@
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <!-- Connexion style Instagram (carte centrée épurée) -->
-  <section id="loginView" class="ig-auth">
-    <div class="ig-card anim-enter">
-      <div class="ig-brand">
-        <div class="logo-box">G</div>
-        <span>Gestion</span>
-      </div>
-      <p class="ig-sub">Connectez-vous pour gérer vos ventes, stocks et factures.</p>
-      <div id="loginError" class="auth-err hidden" role="alert"></div>
-
-      <form id="loginForm" novalidate>
-        <input id="loginEmail" type="email" required autocomplete="email" placeholder="Adresse e-mail" />
+  <section id="loginView" class="auth-wrap">
+    <div class="auth-box">
+      <div class="brand"><span class="logo">G</span><span>Gestion</span></div>
+      <p class="muted center">Connexion à votre espace</p>
+      <div id="loginError" class="err hidden" role="alert"></div>
+      <form id="loginForm">
+        <input id="loginEmail" type="email" required autocomplete="email" placeholder="E-mail" />
         <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Mot de passe" />
-        <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Se connecter</button>
+        <button id="loginBtn" type="submit" class="btn primary full">Se connecter</button>
       </form>
-
-      <div class="ig-divider"><span>FCFA • PWA</span></div>
-      <button id="installBtnLogin" type="button" class="btn btn-outline btn-block hidden">Installer Gestion</button>
+      <button id="installBtnLogin" type="button" class="btn ghost full hidden mt-8">Installer l'application</button>
     </div>
   </section>
 
-  <!-- Coque principale -->
-  <div id="appShell" class="app-shell hidden">
-    <aside id="sidebar" class="sidebar" aria-label="Navigation principale">
-      <div class="sidebar-head">
-        <div class="logo-row">
-          <div class="logo-box">G</div>
-          <span>Gestion</span>
-        </div>
-        <div id="orgBadge" class="pill-org">Gestion</div>
+  <div id="appShell" class="shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="side-top">
+        <div class="brand"><span class="logo">G</span><span>Gestion</span></div>
+        <small id="orgBadge" class="pill">Gestion</small>
       </div>
-      <nav id="navList" class="nav-list"></nav>
-      <div class="sidebar-foot">
-        <div class="user-row">
+      <nav id="navList" class="nav"></nav>
+      <div class="side-foot">
+        <div class="user-line">
           <img id="userAvatar" src="" alt="" class="avatar hidden" />
-          <div class="user-meta">
-            <div id="userName" class="user-name">—</div>
-            <div id="userRole" class="user-role">—</div>
+          <div>
+            <div id="userName" class="u-name">—</div>
+            <div id="userRole" class="u-role">—</div>
           </div>
         </div>
-        <button id="logoutBtn" type="button" class="btn btn-outline btn-sm btn-block">Déconnexion</button>
+        <button id="logoutBtn" type="button" class="btn ghost sm full">Déconnexion</button>
       </div>
     </aside>
 
-    <div class="main-col">
+    <div class="main">
       <header class="topbar">
-        <div class="topbar-left">
+        <div class="row">
           <button id="burgerBtn" type="button" class="burger" aria-label="Menu">☰</button>
           <strong id="pageTitle">Gestion</strong>
         </div>
-        <div class="topbar-right">
-          <span class="badge b-info">FCFA</span>
-          <button id="installBtnTop" type="button" class="btn btn-primary btn-sm hidden">Installer Gestion</button>
+        <div class="row">
+          <span class="tag">FCFA</span>
+          <button id="installBtnTop" type="button" class="btn primary sm hidden">Installer</button>
         </div>
       </header>
-      <main id="content" class="content anim-enter"></main>
+      <main id="content" class="content"></main>
     </div>
   </div>
 
-  <!-- Zone d'impression dédiée (Bon ou Facture) -->
   <div id="printSheet" class="print-sheet hidden"></div>
-
-  <!-- Modale & Toast -->
-  <div id="modalBg" class="modal-bg hidden">
-    <div id="modalBox" class="modal-box anim-pop"></div>
-  </div>
+  <div id="modalBg" class="modal-bg hidden"><div id="modalBox" class="modal-box"></div></div>
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="./app.js"></script>
