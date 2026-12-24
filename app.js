@@ -33,6 +33,7 @@ const firebaseConfig = {
 };
 
 const SUPER_ADMIN_UID = "BN7dLcPSsQS7Bz5ZtTwujLAgWbC2";
+const SUPER_ADMIN_EMAIL = "loydnoumonvi9@gmail.com";
 const TVA_RATE = 0.18;
 const PACKS = {
   "5000": { label: "Pack Essentiel", prix: 5000 },
@@ -44,14 +45,12 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Service Worker (réseau d'abord)
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   });
 }
 
-// PWA install prompt (masqué une fois installé)
 let deferredPrompt = null;
 const isStandalone = () =>
   window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -86,7 +85,6 @@ document.getElementById("installBtnLogin")?.addEventListener("click", triggerIns
 document.getElementById("installBtnTop")?.addEventListener("click", triggerInstall);
 syncInstallButtons();
 
-// État global
 const state = {
   user: null,
   profile: null,
@@ -110,8 +108,6 @@ const state = {
 };
 
 let authErrorSticky = "";
-let authBusy = false;
-
 const fmtFCFA = (n) => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} FCFA`;
 const today = () => new Date().toISOString().slice(0, 10);
 const normEmail = (v) => String(v || "").trim().toLowerCase();
@@ -162,7 +158,6 @@ document.getElementById("modalBg").addEventListener("click", (e) => {
   if (e.target.id === "modalBg") closeModal();
 });
 
-// Création d'un compte Auth secondaire sans déconnecter la session courante
 async function createAuthAccount(email, password) {
   const secondaryApp = initializeApp(firebaseConfig, `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const secondaryAuth = getAuth(secondaryApp);
@@ -175,7 +170,6 @@ async function createAuthAccount(email, password) {
   }
 }
 
-// Connexion
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAuthError("");
@@ -190,7 +184,6 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
 
   btn.disabled = true;
   btn.textContent = "Connexion...";
-  authBusy = true;
 
   try {
     await signInWithEmailAndPassword(auth, email, password);
@@ -202,7 +195,6 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
       "auth/too-many-requests": "Trop de tentatives. Réessayez plus tard."
     };
     setAuthError(map[err?.code] || err?.message || "Connexion refusée.");
-    authBusy = false;
   } finally {
     btn.disabled = false;
     btn.textContent = "Se connecter";
@@ -218,7 +210,6 @@ document.getElementById("burgerBtn").addEventListener("click", () => {
   document.getElementById("sidebar").classList.toggle("open");
 });
 
-// Helpers Firestore sécurisés
 async function safeGetDocs(colRef, label) {
   try {
     const snap = await getDocs(colRef);
@@ -232,7 +223,6 @@ async function loadSub(cid, name) {
   return safeGetDocs(collection(db, "entreprises", cid, name), name);
 }
 
-// Écoute de session Firebase Auth
 onAuthStateChanged(auth, async (user) => {
   const loginView = document.getElementById("loginView");
   const appShell = document.getElementById("appShell");
@@ -242,7 +232,6 @@ onAuthStateChanged(auth, async (user) => {
     state.profile = null;
     state.company = null;
     state.isSuperAdmin = false;
-    authBusy = false;
     appShell.classList.add("hidden");
     loginView.classList.remove("hidden");
     if (authErrorSticky) setAuthError(authErrorSticky);
@@ -251,19 +240,27 @@ onAuthStateChanged(auth, async (user) => {
   }
 
   try {
-    const isSuper = user.uid === SUPER_ADMIN_UID;
     const userRef = doc(db, "utilisateurs", user.uid);
     let pSnap = await getDoc(userRef);
+    const pData = pSnap.exists() ? pSnap.data() : null;
+
+    const isSuper =
+      user.uid === SUPER_ADMIN_UID ||
+      normEmail(user.email || "") === SUPER_ADMIN_EMAIL ||
+      pData?.role === "super_admin";
 
     if (isSuper && !pSnap.exists()) {
-      const superProfile = {
-        nom: "Super Admin",
-        email: normEmail(user.email || ""),
-        role: "super_admin",
-        actif: true,
-        createdAt: serverTimestamp()
-      };
-      await setDoc(userRef, superProfile, { merge: true });
+      await setDoc(
+        userRef,
+        {
+          nom: "Super Admin",
+          email: normEmail(user.email || SUPER_ADMIN_EMAIL),
+          role: "super_admin",
+          actif: true,
+          createdAt: serverTimestamp()
+        },
+        { merge: true }
+      );
       pSnap = await getDoc(userRef);
     }
 
@@ -275,7 +272,7 @@ onAuthStateChanged(auth, async (user) => {
 
     const profile = pSnap.exists()
       ? { id: pSnap.id, ...pSnap.data() }
-      : { id: user.uid, nom: "Super Admin", email: user.email || "", role: "super_admin", actif: true };
+      : { id: user.uid, nom: "Super Admin", email: user.email || SUPER_ADMIN_EMAIL, role: "super_admin", actif: true };
 
     if (!isSuper && profile.actif === false) {
       setAuthError("Votre compte est désactivé.");
@@ -310,7 +307,6 @@ onAuthStateChanged(auth, async (user) => {
     state.isSuperAdmin = isSuper;
     state.route = isSuper ? "super_entreprises" : "dashboard";
     authErrorSticky = "";
-    authBusy = false;
 
     setAuthError("");
     loginView.classList.add("hidden");
@@ -322,8 +318,6 @@ onAuthStateChanged(auth, async (user) => {
   } catch (err) {
     setAuthError(err?.message || "Erreur de chargement du profil.");
     await signOut(auth).catch(() => {});
-  } finally {
-    authBusy = false;
   }
 });
 
@@ -390,7 +384,6 @@ async function addJournal(cid, piece, libelle, lignes) {
   });
 }
 
-// Navigation & Coque
 function getNavItems() {
   if (state.isSuperAdmin) {
     return [
@@ -498,7 +491,6 @@ function renderRoute() {
   }
 }
 
-// SUPER ADMIN
 function renderSuperEntreprises(el) {
   const list = state.data.entreprises || [];
   const actifs = list.filter((x) => x.statut !== "bloque").length;
@@ -617,7 +609,7 @@ function renderSuperEntreprises(el) {
 
   el.querySelectorAll("[data-del-org]").forEach((btn) => {
     btn.onclick = async () => {
-      if (!confirm("Supprimer les données Firestore de ce compte ? (Les comptes Auth devront aussi être retirés dans la console Firebase Auth.)")) return;
+      if (!confirm("Supprimer les données Firestore de ce compte ?")) return;
       const cid = btn.dataset.delOrg;
       const users = (state.data.utilisateurs || []).filter((u) => u.entrepriseId === cid);
       for (const u of users) await deleteDoc(doc(db, "utilisateurs", u.id));
@@ -655,7 +647,6 @@ function renderSuperStats(el) {
   `;
 }
 
-// TABLEAU DE BORD CLIENT
 function renderDashboard(el) {
   const { produits = [], commandes = [], factures = [], activites = [], clients = [] } = state.data;
   const caTTC = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
@@ -712,7 +703,6 @@ function renderDashboard(el) {
   `;
 }
 
-// COMMERCIAL
 function renderCommercial(el, embedded = false) {
   const cid = state.company.id;
   const { clients = [], produits = [], commandes = [] } = state.data;
@@ -852,7 +842,6 @@ function renderCommercial(el, embedded = false) {
   });
 }
 
-// MAGASIN
 function renderMagasin(el, embedded = false) {
   const cid = state.company.id;
   const { produits = [], commandes = [] } = state.data;
@@ -1005,7 +994,6 @@ function renderMagasin(el, embedded = false) {
   });
 }
 
-// COMPTABILITÉ
 function renderComptabilite(el, embedded = false) {
   const cid = state.company.id;
   const { commandes = [], factures = [], journal = [] } = state.data;
