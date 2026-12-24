@@ -118,7 +118,7 @@ const normEmail = (v) => String(v || "").trim().toLowerCase();
 const genCode = (prefix) => `${prefix}-${Math.floor(100000 + Math.random() * 900000)}`;
 
 function esc(s = "") {
-  return String(s)
+  return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -127,14 +127,15 @@ function esc(s = "") {
 
 function toast(msg) {
   const el = document.getElementById("toast");
-  el.textContent = msg;
+  if (!el) return;
+  el.textContent = String(msg ?? "");
   el.classList.remove("hidden");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.add("hidden"), 3200);
+  toast._t = setTimeout(() => el.classList.add("hidden"), 3400);
 }
 
 function setAuthError(msg) {
-  authErrorSticky = msg || "";
+  authErrorSticky = String(msg || "");
   const box = document.getElementById("loginError");
   if (!box) return;
   if (authErrorSticky) {
@@ -200,7 +201,7 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
       "auth/wrong-password": "Mot de passe incorrect.",
       "auth/too-many-requests": "Trop de tentatives. Réessayez plus tard."
     };
-    setAuthError(map[err.code] || err.message || "Connexion refusée.");
+    setAuthError(map[err?.code] || err?.message || "Connexion refusée.");
     authBusy = false;
   } finally {
     btn.disabled = false;
@@ -216,6 +217,20 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 document.getElementById("burgerBtn").addEventListener("click", () => {
   document.getElementById("sidebar").classList.toggle("open");
 });
+
+// Helpers Firestore sécurisés
+async function safeGetDocs(colRef, label) {
+  try {
+    const snap = await getDocs(colRef);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    throw new Error(`[${label}] ${err?.message || err}`);
+  }
+}
+
+async function loadSub(cid, name) {
+  return safeGetDocs(collection(db, "entreprises", cid, name), name);
+}
 
 // Écoute de session Firebase Auth
 onAuthStateChanged(auth, async (user) => {
@@ -237,7 +252,20 @@ onAuthStateChanged(auth, async (user) => {
 
   try {
     const isSuper = user.uid === SUPER_ADMIN_UID;
-    const pSnap = await getDoc(doc(db, "utilisateurs", user.uid));
+    const userRef = doc(db, "utilisateurs", user.uid);
+    let pSnap = await getDoc(userRef);
+
+    if (isSuper && !pSnap.exists()) {
+      const superProfile = {
+        nom: "Super Admin",
+        email: normEmail(user.email || ""),
+        role: "super_admin",
+        actif: true,
+        createdAt: serverTimestamp()
+      };
+      await setDoc(userRef, superProfile, { merge: true });
+      pSnap = await getDoc(userRef);
+    }
 
     if (!isSuper && !pSnap.exists()) {
       setAuthError("Profil introuvable dans Firestore. Contactez l'administrateur.");
@@ -247,7 +275,7 @@ onAuthStateChanged(auth, async (user) => {
 
     const profile = pSnap.exists()
       ? { id: pSnap.id, ...pSnap.data() }
-      : { id: user.uid, nom: "Super Admin", email: user.email, role: "super_admin", actif: true };
+      : { id: user.uid, nom: "Super Admin", email: user.email || "", role: "super_admin", actif: true };
 
     if (!isSuper && profile.actif === false) {
       setAuthError("Votre compte est désactivé.");
@@ -257,6 +285,11 @@ onAuthStateChanged(auth, async (user) => {
 
     let company = null;
     if (!isSuper) {
+      if (!profile.entrepriseId) {
+        setAuthError("Aucune entreprise associée à ce profil.");
+        await signOut(auth);
+        return;
+      }
       const cSnap = await getDoc(doc(db, "entreprises", profile.entrepriseId));
       if (!cSnap.exists()) {
         setAuthError("Entreprise ou boutique introuvable.");
@@ -287,30 +320,27 @@ onAuthStateChanged(auth, async (user) => {
     renderShell();
     renderRoute();
   } catch (err) {
-    setAuthError(err.message || "Erreur de chargement du profil.");
+    setAuthError(err?.message || "Erreur de chargement du profil.");
     await signOut(auth).catch(() => {});
   } finally {
     authBusy = false;
   }
 });
 
-async function loadSub(cid, name) {
-  const snap = await getDocs(collection(db, "entreprises", cid, name));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-}
-
 async function loadAll() {
   if (state.isSuperAdmin) {
-    const [eSnap, uSnap] = await Promise.all([
-      getDocs(collection(db, "entreprises")),
-      getDocs(collection(db, "utilisateurs"))
+    const [entreprises, utilisateurs] = await Promise.all([
+      safeGetDocs(collection(db, "entreprises"), "entreprises"),
+      safeGetDocs(collection(db, "utilisateurs"), "utilisateurs")
     ]);
-    state.data.entreprises = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    state.data.utilisateurs = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    state.data.entreprises = entreprises || [];
+    state.data.utilisateurs = utilisateurs || [];
     return;
   }
 
-  const cid = state.company.id;
+  const cid = state.company?.id;
+  if (!cid) throw new Error("Identifiant d'entreprise manquant.");
+
   const [uSnap, departements, clients, produits, commandes, factures, encaissements, journal, activites] =
     await Promise.all([
       getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", cid))),
@@ -325,14 +355,14 @@ async function loadAll() {
     ]);
 
   state.data.utilisateurs = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  state.data.departements = departements;
-  state.data.clients = clients;
-  state.data.produits = produits;
-  state.data.commandes = commandes;
-  state.data.factures = factures;
-  state.data.encaissements = encaissements;
-  state.data.journal = journal;
-  state.data.activites = activites;
+  state.data.departements = departements || [];
+  state.data.clients = clients || [];
+  state.data.produits = produits || [];
+  state.data.commandes = commandes || [];
+  state.data.factures = factures || [];
+  state.data.encaissements = encaissements || [];
+  state.data.journal = journal || [];
+  state.data.activites = activites || [];
 }
 
 async function logActivite(cid, departement, texte) {
@@ -372,8 +402,8 @@ function getNavItems() {
 
   const role = state.profile?.role;
   const isBoutique = state.company?.type === "boutique";
-  const pendingMag = state.data.commandes.filter((c) => c.statut === "en_attente_magasin").length;
-  const pendingFac = state.data.commandes.filter((c) => c.statut === "valide_magasin" && !c.factureGeneree).length;
+  const pendingMag = (state.data.commandes || []).filter((c) => c.statut === "en_attente_magasin").length;
+  const pendingFac = (state.data.commandes || []).filter((c) => c.statut === "valide_magasin" && !c.factureGeneree).length;
 
   if (isBoutique) {
     return [
@@ -398,15 +428,15 @@ function getNavItems() {
 }
 
 function renderShell() {
-  const p = state.profile;
+  const p = state.profile || {};
   document.getElementById("orgBadge").textContent = state.isSuperAdmin
     ? "Super Admin"
     : `${state.company?.nom || "Gestion"} • ${state.company?.type === "boutique" ? "Boutique" : "Entreprise"}`;
-  document.getElementById("userName").textContent = p?.nom || state.user?.email || "Utilisateur";
-  document.getElementById("userRole").textContent = state.isSuperAdmin ? "Super Admin" : p?.role || "Membre";
+  document.getElementById("userName").textContent = p.nom || state.user?.email || "Utilisateur";
+  document.getElementById("userRole").textContent = state.isSuperAdmin ? "Super Admin" : p.role || "Membre";
 
   const av = document.getElementById("userAvatar");
-  if (p?.photo) {
+  if (p.photo) {
     av.src = p.photo;
     av.classList.remove("hidden");
   } else {
@@ -451,22 +481,26 @@ function renderRoute() {
   };
   document.getElementById("pageTitle").textContent = titles[state.route] || "Gestion";
 
-  if (state.route === "super_entreprises") return renderSuperEntreprises(el);
-  if (state.route === "super_stats") return renderSuperStats(el);
-  if (state.route === "dashboard") return renderDashboard(el);
-  if (state.route === "boutique_ops") return renderBoutiqueOps(el);
-  if (state.route === "commercial") return renderCommercial(el);
-  if (state.route === "magasin") return renderMagasin(el);
-  if (state.route === "comptabilite") return renderComptabilite(el);
-  if (state.route === "journal") return renderJournal(el);
-  if (state.route === "equipe") return renderEquipe(el);
-  if (state.route === "style_doc") return renderStyleDoc(el);
-  if (state.route === "profil") return renderProfil(el);
+  try {
+    if (state.route === "super_entreprises") return renderSuperEntreprises(el);
+    if (state.route === "super_stats") return renderSuperStats(el);
+    if (state.route === "dashboard") return renderDashboard(el);
+    if (state.route === "boutique_ops") return renderBoutiqueOps(el);
+    if (state.route === "commercial") return renderCommercial(el);
+    if (state.route === "magasin") return renderMagasin(el);
+    if (state.route === "comptabilite") return renderComptabilite(el);
+    if (state.route === "journal") return renderJournal(el);
+    if (state.route === "equipe") return renderEquipe(el);
+    if (state.route === "style_doc") return renderStyleDoc(el);
+    if (state.route === "profil") return renderProfil(el);
+  } catch (err) {
+    el.innerHTML = `<div class="card"><div class="auth-err">${esc(err?.message || "Erreur d'affichage.")}</div></div>`;
+  }
 }
 
 // SUPER ADMIN
 function renderSuperEntreprises(el) {
-  const list = state.data.entreprises;
+  const list = state.data.entreprises || [];
   const actifs = list.filter((x) => x.statut !== "bloque").length;
   const mrr = list.filter((x) => x.statut !== "bloque").reduce((s, x) => s + Number(x.pack || 0), 0);
 
@@ -503,7 +537,7 @@ function renderSuperEntreprises(el) {
         <table>
           <thead><tr><th>Nom</th><th>Type</th><th>Pack</th><th>E-mail</th><th>Statut</th><th>Actions</th></tr></thead>
           <tbody>
-            ${list.map((c) => `
+            ${list.length ? list.map((c) => `
               <tr>
                 <td><strong>${esc(c.nom)}</strong></td>
                 <td>${esc(c.type)}</td>
@@ -515,7 +549,7 @@ function renderSuperEntreprises(el) {
                   <button class="btn btn-sm btn-err" data-del-org="${c.id}">Supprimer</button>
                 </td>
               </tr>
-            `).join("")}
+            `).join("") : `<tr><td colspan="6" style="color:var(--muted);">Aucun compte client pour le moment.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -563,7 +597,7 @@ function renderSuperEntreprises(el) {
       await loadAll();
       renderSuperEntreprises(el);
     } catch (err) {
-      toast(err.message || "Erreur création.");
+      toast(err?.message || "Erreur création.");
     } finally {
       btn.disabled = false;
     }
@@ -572,6 +606,7 @@ function renderSuperEntreprises(el) {
   el.querySelectorAll("[data-toggle-org]").forEach((btn) => {
     btn.onclick = async () => {
       const org = list.find((x) => x.id === btn.dataset.toggleOrg);
+      if (!org) return;
       const next = org.statut === "bloque" ? "actif" : "bloque";
       await updateDoc(doc(db, "entreprises", org.id), { statut: next });
       toast(next === "bloque" ? "Compte bloqué." : "Compte réactivé.");
@@ -584,7 +619,7 @@ function renderSuperEntreprises(el) {
     btn.onclick = async () => {
       if (!confirm("Supprimer les données Firestore de ce compte ? (Les comptes Auth devront aussi être retirés dans la console Firebase Auth.)")) return;
       const cid = btn.dataset.delOrg;
-      const users = state.data.utilisateurs.filter((u) => u.entrepriseId === cid);
+      const users = (state.data.utilisateurs || []).filter((u) => u.entrepriseId === cid);
       for (const u of users) await deleteDoc(doc(db, "utilisateurs", u.id));
       for (const sub of ["departements", "clients", "produits", "commandes", "factures", "encaissements", "journal", "activites"]) {
         const docs = await loadSub(cid, sub);
@@ -599,7 +634,7 @@ function renderSuperEntreprises(el) {
 }
 
 function renderSuperStats(el) {
-  const list = state.data.entreprises;
+  const list = state.data.entreprises || [];
   const byPack = ["5000", "15000", "25000"].map((p) => ({
     label: PACKS[p].label,
     total: list.filter((x) => String(x.pack) === p && x.statut !== "bloque").reduce((s, x) => s + Number(x.pack || 0), 0)
@@ -622,7 +657,7 @@ function renderSuperStats(el) {
 
 // TABLEAU DE BORD CLIENT
 function renderDashboard(el) {
-  const { produits, commandes, factures, activites, clients } = state.data;
+  const { produits = [], commandes = [], factures = [], activites = [], clients = [] } = state.data;
   const caTTC = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
   const creances = factures.reduce((s, f) => s + Number(f.reste || 0), 0);
   const tva = factures.reduce((s, f) => s + Number(f.tva || 0), 0);
@@ -680,8 +715,8 @@ function renderDashboard(el) {
 // COMMERCIAL
 function renderCommercial(el, embedded = false) {
   const cid = state.company.id;
-  const { clients, produits, commandes } = state.data;
-  const q = state.search.trim().toLowerCase();
+  const { clients = [], produits = [], commandes = [] } = state.data;
+  const q = String(state.search || "").trim().toLowerCase();
   const filtered = commandes.filter(
     (c) => !q || String(c.bonNum || "").toLowerCase().includes(q) || String(c.clientNom || "").toLowerCase().includes(q)
   );
@@ -800,6 +835,7 @@ function renderCommercial(el, embedded = false) {
   el.querySelectorAll("[data-print-bon]").forEach((btn) => {
     btn.onclick = () => {
       const c = commandes.find((x) => x.id === btn.dataset.printBon);
+      if (!c) return;
       const st = state.company?.docStyle || {};
       openModal(`
         <h3>${esc(st.nom || state.company.nom)} — ${esc(c.bonNum)}</h3>
@@ -819,7 +855,7 @@ function renderCommercial(el, embedded = false) {
 // MAGASIN
 function renderMagasin(el, embedded = false) {
   const cid = state.company.id;
-  const { produits, commandes } = state.data;
+  const { produits = [], commandes = [] } = state.data;
   const pending = commandes.filter((c) => c.statut === "en_attente_magasin");
   const w = state.stockWizard;
 
@@ -880,6 +916,7 @@ function renderMagasin(el, embedded = false) {
   el.querySelectorAll("[data-val-bon]").forEach((btn) => {
     btn.onclick = async () => {
       const cmd = commandes.find((x) => x.id === btn.dataset.valBon);
+      if (!cmd) return;
       btn.disabled = true;
       try {
         await runTransaction(db, async (tx) => {
@@ -899,7 +936,7 @@ function renderMagasin(el, embedded = false) {
         renderShell();
         renderRoute();
       } catch (err) {
-        toast(err.message || "Erreur transaction.");
+        toast(err?.message || "Erreur transaction.");
         btn.disabled = false;
       }
     };
@@ -971,7 +1008,7 @@ function renderMagasin(el, embedded = false) {
 // COMPTABILITÉ
 function renderComptabilite(el, embedded = false) {
   const cid = state.company.id;
-  const { commandes, factures, journal } = state.data;
+  const { commandes = [], factures = [], journal = [] } = state.data;
   const toInvoice = commandes.filter((c) => c.statut === "valide_magasin" && !c.factureGeneree);
 
   const html = `
@@ -1063,6 +1100,7 @@ function renderComptabilite(el, embedded = false) {
   el.querySelectorAll("[data-pay-fac]").forEach((btn) => {
     btn.onclick = () => {
       const f = factures.find((x) => x.id === btn.dataset.payFac);
+      if (!f) return;
       const max = Number(f.reste || 0);
       openModal(`
         <h3>Régler ${esc(f.facNum)} (Reste : ${fmtFCFA(max)})</h3>
@@ -1118,7 +1156,7 @@ function renderJournal(el) {
 
 function renderEquipe(el) {
   const cid = state.company.id;
-  const users = state.data.utilisateurs;
+  const users = state.data.utilisateurs || [];
   el.innerHTML = `
     <div class="card">
       <div class="card-title" style="margin-bottom:10px;">Ajouter un chef de département / membre</div>
@@ -1196,13 +1234,13 @@ function renderStyleDoc(el) {
 }
 
 function renderProfil(el) {
-  const p = state.profile;
+  const p = state.profile || {};
   el.innerHTML = `
     <div class="card">
       <div class="card-title" style="margin-bottom:12px;">Mon profil &amp; sécurité</div>
       <form id="profForm" class="grid-form">
-        <input name="nom" value="${esc(p?.nom || "")}" placeholder="Nom" required />
-        <input name="photo" value="${esc(p?.photo || "")}" placeholder="URL photo (optionnel)" />
+        <input name="nom" value="${esc(p.nom || "")}" placeholder="Nom" required />
+        <input name="photo" value="${esc(p.photo || "")}" placeholder="URL photo (optionnel)" />
         <button class="btn btn-primary" type="submit">Mettre à jour</button>
       </form>
       <form id="pwdForm" class="grid-form" style="margin-top:16px;">
