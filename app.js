@@ -321,9 +321,22 @@ onAuthStateChanged(auth, async (user) => {
     state.profile = profile;
     state.company = company;
     state.isSuperAdmin = isSuper;
-    state.route = isSuper ? "super_entreprises" : company?.type === "boutique" ? "boutique_dashboard" : "dashboard";
-    authErrorSticky = "";
 
+    if (isSuper) {
+      state.route = "super_entreprises";
+    } else if (company?.type === "boutique") {
+      state.route = "boutique_dashboard";
+    } else if (profile.role === "commercial") {
+      state.route = "commercial";
+    } else if (profile.role === "magasinier") {
+      state.route = "magasin";
+    } else if (profile.role === "comptable") {
+      state.route = "comptabilite";
+    } else {
+      state.route = "dashboard";
+    }
+
+    authErrorSticky = "";
     applyThemeColor(profile.themeColor || company?.docStyle?.couleur || "#1d63ed");
     setAuthError("");
     loginView.classList.add("hidden");
@@ -393,6 +406,23 @@ async function addJournal(cid, piece, libelle, lignes) {
   });
 }
 
+function buildGrandLivre(journal = []) {
+  const comptes = new Map();
+  for (const r of journal) {
+    for (const l of (r.lignes || [])) {
+      const code = String(l.compte || "");
+      const cur = comptes.get(code) || { compte: code, debit: 0, credit: 0, lignes: [] };
+      const d = Number(l.debit || 0);
+      const c = Number(l.credit || 0);
+      cur.debit += d;
+      cur.credit += c;
+      cur.lignes.push({ date: r.date, piece: r.piece, libelle: r.libelle, debit: d, credit: c });
+      comptes.set(code, cur);
+    }
+  }
+  return [...comptes.values()].sort((a, b) => a.compte.localeCompare(b.compte));
+}
+
 function getNavItems() {
   if (state.isSuperAdmin) {
     return [
@@ -410,22 +440,37 @@ function getNavItems() {
   if (isBoutique) {
     return [
       { id: "boutique_dashboard", label: "Dashboard Boutique", badge: pendingMag + pendingFac },
-      { id: "journal", label: "Journal SYSCOHADA" },
+      { id: "journal", label: "Journal & Grand Livre" },
       { id: "style_doc", label: "Factures & Bons" },
       { id: "parametres", label: "Paramètres" }
     ];
   }
 
-  const items = [{ id: "dashboard", label: "Tableau de bord" }];
-  if (role === "patron" || role === "commercial") items.push({ id: "commercial", label: "Commercial" });
-  if (role === "patron" || role === "magasinier") items.push({ id: "magasin", label: "Magasin", badge: pendingMag });
-  if (role === "patron" || role === "comptable") items.push({ id: "comptabilite", label: "Comptabilité", badge: pendingFac });
-  if (role === "patron") {
-    items.push({ id: "equipe", label: "Départements & Équipe" });
-    items.push({ id: "style_doc", label: "Factures & Bons" });
+  if (role === "commercial") {
+    return [
+      { id: "commercial", label: "Dashboard Commercial" },
+      { id: "parametres", label: "Paramètres" }
+    ];
   }
-  items.push({ id: "parametres", label: "Paramètres" });
-  return items;
+  if (role === "magasinier") {
+    return [
+      { id: "magasin", label: "Dashboard Magasin", badge: pendingMag },
+      { id: "parametres", label: "Paramètres" }
+    ];
+  }
+  if (role === "comptable") {
+    return [
+      { id: "comptabilite", label: "Dashboard Comptabilité", badge: pendingFac },
+      { id: "parametres", label: "Paramètres" }
+    ];
+  }
+
+  return [
+    { id: "dashboard", label: "Supervision Patron" },
+    { id: "equipe", label: "Départements & Responsables" },
+    { id: "style_doc", label: "Factures & Bons" },
+    { id: "parametres", label: "Paramètres" }
+  ];
 }
 
 function renderShell() {
@@ -466,13 +511,13 @@ function renderRoute() {
   const titles = {
     super_entreprises: "Entreprises & Boutiques",
     super_stats: "Revenus & Packs",
-    dashboard: "Tableau de bord",
+    dashboard: "Supervision Patron",
     boutique_dashboard: "Dashboard Boutique",
-    commercial: "Département Commercial",
-    magasin: "Département Magasin",
-    comptabilite: "Département Comptabilité",
-    journal: "Journal SYSCOHADA",
-    equipe: "Départements & Équipe",
+    commercial: "Dashboard Commercial",
+    magasin: "Dashboard Magasin",
+    comptabilite: "Dashboard Comptabilité",
+    journal: "Journal & Grand Livre",
+    equipe: "Départements & Responsables",
     style_doc: "Personnalisation Factures & Bons",
     parametres: "Paramètres & Connexion"
   };
@@ -491,7 +536,6 @@ function renderRoute() {
   if (state.route === "parametres") return renderParametres(el);
 }
 
-// Graphique SVG évolution des ventes
 function buildSalesChart(factures = []) {
   const map = new Map();
   for (const f of factures) {
@@ -560,10 +604,7 @@ function renderSuperEntreprises(el) {
           <tbody>
             ${list.map((c) => `
               <tr>
-                <td><strong>${esc(c.nom)}</strong></td>
-                <td>${esc(c.type)}</td>
-                <td>${fmtFCFA(c.pack)}</td>
-                <td>${esc(c.email || "")}</td>
+                <td><strong>${esc(c.nom)}</strong></td><td>${esc(c.type)}</td><td>${fmtFCFA(c.pack)}</td><td>${esc(c.email || "")}</td>
                 <td><span class="badge ${c.statut === "bloque" ? "b-err" : "b-ok"}">${c.statut === "bloque" ? "Bloqué" : "Actif"}</span></td>
                 <td>
                   <button class="btn btn-sm btn-warn" data-toggle-org="${c.id}">${c.statut === "bloque" ? "Réactiver" : "Bloquer"}</button>
@@ -596,17 +637,10 @@ function renderSuperEntreprises(el) {
       });
 
       await setDoc(doc(db, "utilisateurs", uid), {
-        nom: String(f.get("patronNom")).trim(),
-        email, role: "patron",
+        nom: String(f.get("patronNom")).trim(), email, role: "patron",
         departement: type === "boutique" ? "Boutique" : "Direction",
         entrepriseId: orgRef.id, actif: true, createdAt: serverTimestamp()
       });
-
-      if (type === "entreprise") {
-        for (const dep of ["Commercial", "Magasin", "Comptabilité"]) {
-          await addDoc(collection(db, "entreprises", orgRef.id, "departements"), { nom: dep });
-        }
-      }
 
       toast("Compte créé.");
       await loadAll();
@@ -658,9 +692,9 @@ function renderSuperStats(el) {
   `).join("")}</div>`;
 }
 
-// DASHBOARD ENTREPRISE (Patron : filtre par département)
+// SUPERVISION PATRON
 function renderDashboard(el) {
-  const { produits = [], factures = [], activites = [], clients = [], departements = [] } = state.data;
+  const { produits = [], factures = [], activites = [], clients = [], departements = [], utilisateurs = [] } = state.data;
   const caTTC = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
   const creances = factures.reduce((s, f) => s + Number(f.reste || 0), 0);
   const tva = factures.reduce((s, f) => s + Number(f.tva || 0), 0);
@@ -682,6 +716,17 @@ function renderDashboard(el) {
       <div class="kpi"><small>Créances clients</small><strong>${fmtFCFA(creances)}</strong></div>
       <div class="kpi"><small>Valeur stock</small><strong>${fmtFCFA(stockVal)}</strong></div>
       <div class="kpi"><small>TVA (443)</small><strong>${fmtFCFA(tva)}</strong></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:10px;">Départements &amp; responsables (${departements.length})</div>
+      <div class="table-wrap"><table><thead><tr><th>Département</th><th>Responsable</th><th>E-mail</th><th>Mouvements</th></tr></thead><tbody>
+        ${departements.map((d) => {
+          const resp = utilisateurs.find((u) => String(u.departement || "").toLowerCase() === String(d.nom || "").toLowerCase());
+          const nb = activites.filter((a) => a.departement === d.nom).length;
+          return `<tr><td><strong>${esc(d.nom)}</strong></td><td>${esc(resp?.nom || "—")}</td><td>${esc(resp?.email || "—")}</td><td><span class="badge b-info">${nb}</span></td></tr>`;
+        }).join("")}
+      </tbody></table></div>
     </div>
 
     <div class="charts-grid">
@@ -706,7 +751,7 @@ function renderDashboard(el) {
         </select>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Date</th><th>Département</th><th>Mouvement</th><th>Auteur</th></tr></thead><tbody>
-        ${acts.slice().reverse().slice(0, 20).map((a) => `<tr><td>${esc(a.date || "")}</td><td><span class="badge b-info">${esc(a.departement || "")}</span></td><td>${esc(a.texte || "")}</td><td>${esc(a.auteur || "")}</td></tr>`).join("")}
+        ${acts.slice().reverse().slice(0, 25).map((a) => `<tr><td>${esc(a.date || "")}</td><td><span class="badge b-info">${esc(a.departement || "")}</span></td><td>${esc(a.texte || "")}</td><td>${esc(a.auteur || "")}</td></tr>`).join("")}
       </tbody></table></div>
     </div>
   `;
@@ -969,7 +1014,7 @@ function renderMagasin(el, embedded = false) {
   });
 }
 
-// COMPTABILITÉ
+// COMPTABILITÉ + GRAND LIVRE
 function renderComptabilite(el, embedded = false) {
   const cid = state.company.id;
   const { commandes = [], factures = [], journal = [] } = state.data;
@@ -978,6 +1023,7 @@ function renderComptabilite(el, embedded = false) {
 
   const validBons = commandes.filter((c) => c.statut === "valide_magasin" && (!qBon || String(c.bonNum || "").toLowerCase().includes(qBon)));
   const filteredFacs = factures.filter((f) => !qFac || String(f.facNum || "").toLowerCase().includes(qFac) || String(f.clientNom || "").toLowerCase().includes(qFac));
+  const grandLivre = buildGrandLivre(journal);
 
   const html = `
     <div class="card">
@@ -1020,6 +1066,17 @@ function renderComptabilite(el, embedded = false) {
       <div class="card-title" style="margin-bottom:10px;">Journal SYSCOHADA</div>
       <div class="table-wrap"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Montant</th></tr></thead><tbody>
         ${journal.slice().reverse().map((r) => `<tr><td>${esc(r.date)}</td><td><strong>${esc(r.piece)}</strong></td><td>${esc(r.libelle)}</td><td>${fmtFCFA(r.totalDebit)}</td></tr>`).join("")}
+      </tbody></table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:10px;">Grand Livre SYSCOHADA</div>
+      <div class="table-wrap"><table><thead><tr><th>Compte</th><th>Total Débit</th><th>Total Crédit</th><th>Solde</th></tr></thead><tbody>
+        ${grandLivre.length ? grandLivre.map((g) => {
+          const solde = g.debit - g.credit;
+          const labelSolde = solde >= 0 ? `Débiteur ${fmtFCFA(solde)}` : `Créditeur ${fmtFCFA(Math.abs(solde))}`;
+          return `<tr><td><strong>${esc(g.compte)}</strong></td><td>${fmtFCFA(g.debit)}</td><td>${fmtFCFA(g.credit)}</td><td>${labelSolde}</td></tr>`;
+        }).join("") : `<tr><td colspan="4" style="color:var(--muted);">Aucune écriture comptable.</td></tr>`}
       </tbody></table></div>
     </div>
   `;
@@ -1143,36 +1200,29 @@ function renderBoutiqueDashboard(el) {
 
 function renderJournal(el) { renderComptabilite(el, false); }
 
+// DÉPARTEMENTS & RESPONSABLES (création groupée)
 function renderEquipe(el) {
   const cid = state.company.id;
   const { departements = [], utilisateurs = [] } = state.data;
   el.innerHTML = `
-    <div class="two-col">
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">Créer un département</div>
-        <form id="addDeptForm" class="grid-form">
-          <input name="nom" placeholder="Ex: Logistique, Caisse..." required />
-          <button class="btn btn-primary" type="submit">Ajouter</button>
-        </form>
-      </div>
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">Créer un responsable de département</div>
-        <form id="addMemberForm" class="grid-form">
-          <input name="nom" placeholder="Nom complet" required />
-          <input name="email" type="email" placeholder="E-mail initial" required />
-          <input name="password" type="password" minlength="6" placeholder="Mot de passe initial" required />
-          <select name="role">
-            <option value="commercial">Commercial</option>
-            <option value="magasinier">Magasinier</option>
-            <option value="comptable">Comptable</option>
-          </select>
-          <button class="btn btn-ok" type="submit">Créer</button>
-        </form>
-      </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom:10px;">Créer un département et son responsable</div>
+      <form id="addDeptForm" class="grid-form">
+        <input name="nom" placeholder="Nom du département (ex: Commercial)" required />
+        <select name="role" required>
+          <option value="commercial">Dashboard Commercial</option>
+          <option value="magasinier">Dashboard Magasin</option>
+          <option value="comptable">Dashboard Comptabilité</option>
+        </select>
+        <input name="respNom" placeholder="Nom du responsable" required />
+        <input name="email" type="email" placeholder="E-mail initial (modifiable)" required />
+        <input name="password" type="password" minlength="6" placeholder="Mot de passe initial" required />
+        <button class="btn btn-primary" type="submit">Créer département &amp; compte</button>
+      </form>
     </div>
 
     <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">Départements (${departements.length}) &amp; Équipe (${utilisateurs.length})</div>
+      <div class="card-title" style="margin-bottom:10px;">Départements (${departements.length}) &amp; Responsables (${utilisateurs.length})</div>
       <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Département</th></tr></thead><tbody>
         ${utilisateurs.map((u) => `<tr><td>${esc(u.nom)}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.departement || "")}</td></tr>`).join("")}
       </tbody></table></div>
@@ -1181,22 +1231,30 @@ function renderEquipe(el) {
 
   document.getElementById("addDeptForm").onsubmit = async (e) => {
     e.preventDefault();
-    const nom = String(new FormData(e.target).get("nom")).trim();
-    await addDoc(collection(db, "entreprises", cid, "departements"), { nom });
-    toast("Département ajouté."); await loadAll(); renderEquipe(el);
-  };
-
-  document.getElementById("addMemberForm").onsubmit = async (e) => {
-    e.preventDefault();
     const f = new FormData(e.target);
-    const email = normEmail(f.get("email"));
-    const role = String(f.get("role"));
-    const uid = await createAuthAccount(email, String(f.get("password")));
-    await setDoc(doc(db, "utilisateurs", uid), {
-      nom: String(f.get("nom")).trim(), email, role,
-      departement: role.charAt(0).toUpperCase() + role.slice(1), entrepriseId: cid, actif: true
-    });
-    toast("Responsable créé."); await loadAll(); renderEquipe(el);
+    const btn = e.target.querySelector("button");
+    btn.disabled = true;
+    try {
+      const deptNom = String(f.get("nom")).trim();
+      const respNom = String(f.get("respNom")).trim();
+      const email = normEmail(f.get("email"));
+      const password = String(f.get("password"));
+      const role = String(f.get("role"));
+      const uid = await createAuthAccount(email, password);
+
+      await addDoc(collection(db, "entreprises", cid, "departements"), { nom: deptNom, responsableEmail: email });
+      await setDoc(doc(db, "utilisateurs", uid), {
+        nom: respNom, email, role, departement: deptNom, entrepriseId: cid, actif: true
+      });
+      await logActivite(cid, "Direction", `Département "${deptNom}" créé (${respNom})`);
+      toast("Département et responsable créés.");
+      await loadAll();
+      renderEquipe(el);
+    } catch (err) {
+      toast(err?.message || "Erreur création.");
+    } finally {
+      btn.disabled = false;
+    }
   };
 }
 
@@ -1277,8 +1335,8 @@ function renderParametres(el) {
     const newEmail = normEmail(f.get("newEmail"));
     const newPwd = String(f.get("newPwd") || "");
     try {
-      const cred = EmailAuthProvider.providerId ? EmailAuthProvider.credential(state.user.email, currentPwd) : null;
-      if (cred) await reauthenticateWithCredential(state.user, cred);
+      const cred = EmailAuthProvider.credential(state.user.email, currentPwd);
+      await reauthenticateWithCredential(state.user, cred);
       if (newEmail && newEmail !== normEmail(state.user.email)) {
         await updateEmail(state.user, newEmail);
         await updateDoc(doc(db, "utilisateurs", state.user.uid), { email: newEmail });
