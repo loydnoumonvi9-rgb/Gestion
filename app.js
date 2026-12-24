@@ -1,5 +1,5 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,deleteUser} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,collection,doc,setDoc,addDoc,getDoc,getDocs,updateDoc,deleteDoc,query,where,increment,serverTimestamp,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig={apiKey:"AIzaSyC2CUV3v8zMzx4YKjJqRk2na087vxuGA7Y",authDomain:"gestion-cc98a.firebaseapp.com",projectId:"gestion-cc98a",storageBucket:"gestion-cc98a.firebasestorage.app",messagingSenderId:"6026922386",appId:"1:6026922386:web:c675870520c2854921194b"};
@@ -27,8 +27,6 @@ async function creerCompte(email,pass){
   await signOut(au2);return c.user.uid;
  }catch(e){
   if(e.code=='auth/email-already-in-use'){
-   // L'entreprise avait été supprimée mais l'email existe encore :
-   // on récupère le compte avec le mot de passe tapé
    try{
     const c=await signInWithEmailAndPassword(au2,email,pass);
     const uid=c.user.uid;await signOut(au2);return uid;
@@ -40,19 +38,29 @@ async function creerCompte(email,pass){
  }
 }
 
-/* SUPPRESSION TOTALE : TOUTES LES DONNÉES DE L'ENTREPRISE */
+/* SUPPRESSION TOTALE : DONNÉES + EMAILS + MOTS DE PASSE */
 async function supprimerEntreprise(id,nom){
- if(!confirm("Supprimer définitivement "+nom+" ?\nClients, stock, bons, factures, comptabilité, départements et tous les utilisateurs seront effacés de la base."))return;
+ if(!confirm("Supprimer définitivement "+nom+" ?\nDonnées, utilisateurs, emails et mots de passe seront effacés."))return;
  if(prompt("Pour confirmer, écris SUPPRIMER")!=="SUPPRIMER")return alert("Suppression annulée");
- $("app").innerHTML='<div class="card" style="margin:80px auto">Suppression de toutes les données...</div>';
+ $("app").innerHTML='<div class="card" style="margin:80px auto">Suppression totale en cours...</div>';
+ const u=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",id)));
+ for(const d of u.docs){
+  const x=d.data();
+  if(x.email&&x.mdp){
+   try{
+    const a2=initializeApp(firebaseConfig,"del"+Date.now()+Math.random()),au2=getAuth(a2);
+    const c=await signInWithEmailAndPassword(au2,x.email,x.mdp);
+    await deleteUser(c.user);
+   }catch(e){console.log("Compte déjà absent :",x.email)}
+  }
+ }
  for(const n of["departements","clients","produits","commandes","factures","encaissements","journal","activites"]){
   const s=await getDocs(collection(db,"entreprises",id,n));
   for(const d of s.docs)await deleteDoc(d.ref);
  }
- const u=await getDocs(query(collection(db,"utilisateurs"),where("entrepriseId","==",id)));
  for(const d of u.docs)await deleteDoc(d.ref);
  await deleteDoc(doc(db,"entreprises",id));
- alert(nom+" et toutes ses informations ont été effacées de la base de données.");
+ alert(nom+" supprimée totalement : données, emails et mots de passe effacés.");
  superAdmin();
 }
 
@@ -81,7 +89,7 @@ async function superAdmin(){
  $("creer").onclick=async()=>{try{
   const uid=await creerCompte($("ep").value.trim(),$("pp").value);
   const r=await addDoc(collection(db,"entreprises"),{nom:$("nom").value,type:$("type").value,nomPatron:$("np").value,emailPatron:$("ep").value.trim(),patronUid:uid,prix:Number($("prix").value),statut:"active",adresse:"",telephone:"",emailFacture:"",logo:"",mentions:"Merci de votre confiance",createdAt:serverTimestamp()});
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:$("ep").value.trim(),role:"patron",departement:"Direction",entrepriseId:r.id,photo:"",couleur:"#0b2a5b"});
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:$("ep").value.trim(),mdp:$("pp").value,role:"patron",departement:"Direction",entrepriseId:r.id,photo:"",couleur:"#0b2a5b"});
   alert("Créé. Il se connecte et modifie ses paramètres.");superAdmin()}catch(e){alert(e.message)}};
  document.querySelectorAll("[data-b]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.b),{statut:"bloquee"});superAdmin()});
  document.querySelectorAll("[data-a]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.a),{statut:"active"});superAdmin()});
@@ -245,7 +253,7 @@ function brancher(){
  if($("creerEmp"))$("creerEmp").onclick=async()=>{try{
   if(!D.departements.length)return alert("Crée d'abord un département");
   const uid=await creerCompte($("emailEmp").value.trim(),$("passEmp").value);
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:$("emailEmp").value.trim(),role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,photo:"",couleur:"#0b2a5b"});
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:$("emailEmp").value.trim(),mdp:$("passEmp").value,role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,photo:"",couleur:"#0b2a5b"});
   await activite("Responsable créé : "+$("nomEmp").value);alert("Créé, il pourra modifier ses paramètres");ecran()}catch(e){alert(e.message)}};
  if($("creerClient"))$("creerClient").onclick=async()=>{
   if(!$("nomClient").value.trim())return alert("Nom du client obligatoire");
@@ -303,7 +311,6 @@ function brancher(){
 
  document.querySelectorAll("[data-bon]").forEach(b=>b.onclick=()=>imprimerBon(D.commandes.find(x=>x.id==b.dataset.bon)));
 
- /* MAGASIN : TRANSACTION, IMPOSSIBLE DE VALIDER 2 FOIS OU EN NÉGATIF */
  document.querySelectorAll("[data-stock]").forEach(b=>b.onclick=async()=>{try{
   const x=D.commandes.find(o=>o.id==b.dataset.stock);
   await runTransaction(db,async t=>{
@@ -316,7 +323,6 @@ function brancher(){
   await activite("Magasin a validé "+x.numero+", envoyé au Comptable");
   alert("Validé, le Comptable reçoit le bon");ecran()}catch(e){alert(e)}});
 
- /* COMPTABLE : UNE SEULE FACTURE PAR BON */
  document.querySelectorAll("[data-facture]").forEach(b=>b.onclick=async()=>{try{
   const x=D.commandes.find(o=>o.id==b.dataset.facture);
   if(D.factures.some(f=>f.commandeId==x.id))return alert("Ce bon est déjà facturé");
@@ -355,7 +361,10 @@ function brancher(){
  if($("saveProfil"))$("saveProfil").onclick=async()=>{try{
   profil.nom=$("pNom").value;profil.photo=$("pPhoto").value;profil.couleur=$("pCouleur").value;
   await updateDoc(doc(db,"utilisateurs",auth.currentUser.uid),{nom:profil.nom,photo:profil.photo,couleur:profil.couleur});
-  if($("pPass").value)await updatePassword(auth.currentUser,$("pPass").value);
+  if($("pPass").value){
+   await updatePassword(auth.currentUser,$("pPass").value);
+   await updateDoc(doc(db,"utilisateurs",auth.currentUser.uid),{mdp:$("pPass").value});
+  }
   alert("Paramètres enregistrés");ecran()}catch(e){alert(e.message)}};
  if($("saveFacture"))$("saveFacture").onclick=async()=>{
   const d={adresse:$("fAdresse").value,telephone:$("fTel").value,emailFacture:$("fEmail").value,logo:$("fLogo").value,mentions:$("fMentions").value};
