@@ -1,29 +1,11 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
 import {
-  getAuth,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  updateEmail,
-  updatePassword,
-  EmailAuthProvider,
-  reauthenticateWithCredential,
-  signOut
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  updateEmail, updatePassword, EmailAuthProvider, reauthenticateWithCredential, signOut
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
-  getFirestore,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  runTransaction,
-  serverTimestamp
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
+  query, where, runTransaction, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -38,1314 +20,456 @@ const firebaseConfig = {
 const SUPER_ADMIN_UID = "BN7dLcPSsQS7Bz5ZtTwujLAgWbC2";
 const SUPER_ADMIN_EMAIL = "loydnoumonvi9@gmail.com";
 const TVA_RATE = 0.18;
-const PACKS = {
-  "5000": { label: "Pack Essentiel", prix: 5000 },
-  "15000": { label: "Pack PME", prix: 15000 },
-  "25000": { label: "Pack Entreprise", prix: 25000 }
-};
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 }
 
+// PWA install
 let deferredPrompt = null;
-const isStandalone = () =>
-  window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-
-function syncInstallButtons() {
+const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+function syncInstall() {
   const hide = isStandalone() || !deferredPrompt;
   document.getElementById("installBtnLogin")?.classList.toggle("hidden", hide);
   document.getElementById("installBtnTop")?.classList.toggle("hidden", hide);
 }
-
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  syncInstallButtons();
-});
-
-window.addEventListener("appinstalled", () => {
-  deferredPrompt = null;
-  syncInstallButtons();
-  toast("Gestion est installée.");
-});
-
-async function triggerInstall() {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice.catch(() => {});
-  deferredPrompt = null;
-  syncInstallButtons();
-}
-
-document.getElementById("installBtnLogin")?.addEventListener("click", triggerInstall);
-document.getElementById("installBtnTop")?.addEventListener("click", triggerInstall);
-syncInstallButtons();
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; syncInstall(); });
+window.addEventListener("appinstalled", () => { deferredPrompt = null; syncInstall(); toast("Application installée."); });
+async function doInstall() { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; syncInstall(); }
+document.getElementById("installBtnLogin")?.addEventListener("click", doInstall);
+document.getElementById("installBtnTop")?.addEventListener("click", doInstall);
+syncInstall();
 
 const state = {
-  user: null,
-  profile: null,
-  company: null,
-  isSuperAdmin: false,
-  route: "dashboard",
-  searchBon: "",
-  searchFac: "",
-  clientFilter: "",
-  deptFilter: "all",
-  stockWizard: { step: 1, count: 3, names: [], items: [] },
-  data: {
-    entreprises: [],
-    utilisateurs: [],
-    departements: [],
-    clients: [],
-    produits: [],
-    commandes: [],
-    factures: [],
-    encaissements: [],
-    journal: [],
-    activites: []
-  }
+  user: null, profile: null, company: null, isSuper: false,
+  route: "dashboard", searchBon: "", searchFac: "", clientFilter: "", deptFilter: "all",
+  wiz: { step: 1, count: 3, names: [], items: [] },
+  data: { entreprises: [], utilisateurs: [], departements: [], clients: [], produits: [], commandes: [], factures: [], encaissements: [], journal: [], activites: [] }
 };
 
-let authErrorSticky = "";
-const fmtFCFA = (n) => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} FCFA`;
+let authErr = "";
+const fmt = (n) => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} FCFA`;
 const today = () => new Date().toISOString().slice(0, 10);
-const normEmail = (v) => String(v || "").trim().toLowerCase();
-const genCode = (prefix) => `${prefix}-${Math.floor(100000 + Math.random() * 900000)}`;
-
-function esc(s = "") {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+const norm = (v) => String(v || "").trim().toLowerCase();
+const code = (p) => `${p}-${Math.floor(100000 + Math.random() * 900000)}`;
+const esc = (s = "") => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
 function toast(msg) {
   const el = document.getElementById("toast");
   if (!el) return;
-  el.textContent = String(msg ?? "");
+  el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.add("hidden"), 3400);
+  toast._t = setTimeout(() => el.classList.add("hidden"), 3000);
 }
-
-function setAuthError(msg) {
-  authErrorSticky = String(msg || "");
+function setErr(msg) {
+  authErr = msg || "";
   const box = document.getElementById("loginError");
-  if (!box) return;
-  if (authErrorSticky) {
-    box.textContent = authErrorSticky;
-    box.classList.remove("hidden");
-  } else {
-    box.textContent = "";
-    box.classList.add("hidden");
-  }
+  box.textContent = authErr;
+  box.classList.toggle("hidden", !authErr);
 }
-
-function applyThemeColor(color) {
-  const c = /^#[0-9a-fA-F]{6}$/.test(color || "") ? color : "#1d63ed";
-  document.documentElement.style.setProperty("--brand", c);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", c);
+function applyColor(c) {
+  const v = /^#[0-9a-fA-F]{6}$/.test(c || "") ? c : "#1d63ed";
+  document.documentElement.style.setProperty("--brand", v);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", v);
 }
-
-function openModal(html) {
-  const box = document.getElementById("modalBox");
-  box.innerHTML = html;
-  document.getElementById("modalBg").classList.remove("hidden");
-}
-
-function closeModal() {
-  document.getElementById("modalBg").classList.add("hidden");
-  document.getElementById("modalBox").innerHTML = "";
-}
-
-document.getElementById("modalBg").addEventListener("click", (e) => {
-  if (e.target.id === "modalBg") closeModal();
-});
-
-function printDocument(html) {
+function openModal(html) { document.getElementById("modalBox").innerHTML = html; document.getElementById("modalBg").classList.remove("hidden"); }
+function closeModal() { document.getElementById("modalBg").classList.add("hidden"); document.getElementById("modalBox").innerHTML = ""; }
+document.getElementById("modalBg").addEventListener("click", (e) => { if (e.target.id === "modalBg") closeModal(); });
+function printDoc(html) {
   const sheet = document.getElementById("printSheet");
-  sheet.innerHTML = html;
-  sheet.classList.remove("hidden");
-  window.print();
-  setTimeout(() => {
-    sheet.classList.add("hidden");
-    sheet.innerHTML = "";
-  }, 400);
+  sheet.innerHTML = html; sheet.classList.remove("hidden"); window.print();
+  setTimeout(() => { sheet.classList.add("hidden"); sheet.innerHTML = ""; }, 350);
 }
-
-async function createAuthAccount(email, password) {
-  const secondaryApp = initializeApp(firebaseConfig, `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-  const secondaryAuth = getAuth(secondaryApp);
-  try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, normEmail(email), password);
-    await signOut(secondaryAuth);
-    return cred.user.uid;
-  } finally {
-    await deleteApp(secondaryApp).catch(() => {});
-  }
+async function createAuth(email, password) {
+  const sec = initializeApp(firebaseConfig, `sec-${Date.now()}-${Math.random().toString(36).slice(2,6)}`);
+  const sa = getAuth(sec);
+  try { const cred = await createUserWithEmailAndPassword(sa, norm(email), password); await signOut(sa); return cred.user.uid; }
+  finally { await deleteApp(sec).catch(() => {}); }
 }
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  setAuthError("");
-  const btn = document.getElementById("loginBtn");
-  const email = normEmail(document.getElementById("loginEmail").value);
-  const password = document.getElementById("loginPassword").value;
-  if (!email || !password) return setAuthError("Saisissez votre e-mail et votre mot de passe.");
-
-  btn.disabled = true;
-  btn.textContent = "Connexion...";
-  try {
-    await signInWithEmailAndPassword(auth, email, password);
-  } catch (err) {
-    const map = {
-      "auth/invalid-credential": "E-mail ou mot de passe incorrect.",
-      "auth/user-not-found": "Compte introuvable.",
-      "auth/wrong-password": "Mot de passe incorrect.",
-      "auth/too-many-requests": "Trop de tentatives. Réessayez plus tard."
-    };
-    setAuthError(map[err?.code] || err?.message || "Connexion refusée.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Se connecter";
-  }
+  e.preventDefault(); setErr("");
+  const btn = document.getElementById("loginBtn"); btn.disabled = true; btn.textContent = "Connexion...";
+  try { await signInWithEmailAndPassword(auth, norm(document.getElementById("loginEmail").value), document.getElementById("loginPassword").value); }
+  catch (err) { setErr(err?.code === "auth/invalid-credential" ? "E-mail ou mot de passe incorrect." : (err?.message || "Connexion refusée.")); }
+  finally { btn.disabled = false; btn.textContent = "Se connecter"; }
 });
+document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
+document.getElementById("burgerBtn").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
 
-document.getElementById("logoutBtn").addEventListener("click", async () => {
-  setAuthError("");
-  await signOut(auth);
-});
-
-document.getElementById("burgerBtn").addEventListener("click", () => {
-  document.getElementById("sidebar").classList.toggle("open");
-});
-
-async function safeGetDocs(colRef, label) {
-  try {
-    const snap = await getDocs(colRef);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (err) {
-    throw new Error(`[${label}] ${err?.message || err}`);
-  }
+async function getList(ref, label) {
+  try { const s = await getDocs(ref); return s.docs.map((d) => ({ id: d.id, ...d.data() })); }
+  catch (err) { throw new Error(`[${label}] ${err?.message || err}`); }
 }
-
-async function loadSub(cid, name) {
-  return safeGetDocs(collection(db, "entreprises", cid, name), name);
-}
+const subList = (cid, name) => getList(collection(db, "entreprises", cid, name), name);
 
 onAuthStateChanged(auth, async (user) => {
   const loginView = document.getElementById("loginView");
   const appShell = document.getElementById("appShell");
-
   if (!user) {
-    state.user = null;
-    state.profile = null;
-    state.company = null;
-    state.isSuperAdmin = false;
-    applyThemeColor("#1d63ed");
-    appShell.classList.add("hidden");
-    loginView.classList.remove("hidden");
-    if (authErrorSticky) setAuthError(authErrorSticky);
-    syncInstallButtons();
-    return;
+    state.user = state.profile = state.company = null; state.isSuper = false;
+    applyColor("#1d63ed"); appShell.classList.add("hidden"); loginView.classList.remove("hidden");
+    if (authErr) setErr(authErr); syncInstall(); return;
   }
-
   try {
-    const userRef = doc(db, "utilisateurs", user.uid);
-    let pSnap = await getDoc(userRef);
-    const pData = pSnap.exists() ? pSnap.data() : null;
-
-    const isSuper =
-      user.uid === SUPER_ADMIN_UID ||
-      normEmail(user.email || "") === SUPER_ADMIN_EMAIL ||
-      pData?.role === "super_admin";
-
-    if (isSuper && !pSnap.exists()) {
-      await setDoc(userRef, {
-        nom: "Super Admin",
-        email: normEmail(user.email || SUPER_ADMIN_EMAIL),
-        role: "super_admin",
-        actif: true,
-        createdAt: serverTimestamp()
-      }, { merge: true });
-      pSnap = await getDoc(userRef);
+    const uRef = doc(db, "utilisateurs", user.uid);
+    let snap = await getDoc(uRef);
+    const isSuper = user.uid === SUPER_ADMIN_UID || norm(user.email) === SUPER_ADMIN_EMAIL || snap.data()?.role === "super_admin";
+    if (isSuper && !snap.exists()) {
+      await setDoc(uRef, { nom: "Super Admin", email: norm(user.email || SUPER_ADMIN_EMAIL), role: "super_admin", actif: true, createdAt: serverTimestamp() }, { merge: true });
+      snap = await getDoc(uRef);
     }
-
-    if (!isSuper && !pSnap.exists()) {
-      setAuthError("Profil introuvable dans Firestore.");
-      await signOut(auth);
-      return;
-    }
-
-    const profile = pSnap.exists()
-      ? { id: pSnap.id, ...pSnap.data() }
-      : { id: user.uid, nom: "Super Admin", email: user.email || SUPER_ADMIN_EMAIL, role: "super_admin", actif: true };
-
-    if (!isSuper && profile.actif === false) {
-      setAuthError("Votre compte est désactivé.");
-      await signOut(auth);
-      return;
-    }
+    if (!isSuper && !snap.exists()) { setErr("Profil introuvable."); await signOut(auth); return; }
+    const profile = snap.exists() ? { id: snap.id, ...snap.data() } : { id: user.uid, nom: "Super Admin", email: user.email, role: "super_admin", actif: true };
+    if (!isSuper && profile.actif === false) { setErr("Compte désactivé."); await signOut(auth); return; }
 
     let company = null;
     if (!isSuper) {
-      if (!profile.entrepriseId) {
-        setAuthError("Aucune entreprise associée à ce profil.");
-        await signOut(auth);
-        return;
-      }
+      if (!profile.entrepriseId) { setErr("Aucune entreprise associée."); await signOut(auth); return; }
       const cSnap = await getDoc(doc(db, "entreprises", profile.entrepriseId));
-      if (!cSnap.exists()) {
-        setAuthError("Entreprise ou boutique introuvable.");
-        await signOut(auth);
-        return;
-      }
+      if (!cSnap.exists()) { setErr("Entreprise introuvable."); await signOut(auth); return; }
       company = { id: cSnap.id, ...cSnap.data() };
-      if (company.statut === "bloque") {
-        setAuthError("Accès suspendu : abonnement bloqué.");
-        await signOut(auth);
-        return;
-      }
+      if (company.statut === "bloque") { setErr("Compte bloqué."); await signOut(auth); return; }
     }
 
-    state.user = user;
-    state.profile = profile;
-    state.company = company;
-    state.isSuperAdmin = isSuper;
+    state.user = user; state.profile = profile; state.company = company; state.isSuper = isSuper;
+    state.route = isSuper ? "super" : company?.type === "boutique" ? "boutique"
+      : profile.role === "commercial" ? "commercial" : profile.role === "magasinier" ? "magasin"
+      : profile.role === "comptable" ? "comptabilite" : "dashboard";
 
-    if (isSuper) {
-      state.route = "super_entreprises";
-    } else if (company?.type === "boutique") {
-      state.route = "boutique_dashboard";
-    } else if (profile.role === "commercial") {
-      state.route = "commercial";
-    } else if (profile.role === "magasinier") {
-      state.route = "magasin";
-    } else if (profile.role === "comptable") {
-      state.route = "comptabilite";
-    } else {
-      state.route = "dashboard";
-    }
-
-    authErrorSticky = "";
-    applyThemeColor(profile.themeColor || company?.docStyle?.couleur || "#1d63ed");
-    setAuthError("");
-    loginView.classList.add("hidden");
-    appShell.classList.remove("hidden");
-
-    await loadAll();
-    renderShell();
-    renderRoute();
-  } catch (err) {
-    setAuthError(err?.message || "Erreur de chargement.");
-    await signOut(auth).catch(() => {});
-  }
+    setErr(""); applyColor(profile.themeColor || company?.docStyle?.couleur || "#1d63ed");
+    loginView.classList.add("hidden"); appShell.classList.remove("hidden");
+    await loadAll(); renderShell(); renderRoute();
+  } catch (err) { setErr(err?.message || "Erreur."); await signOut(auth).catch(() => {}); }
 });
 
 async function loadAll() {
-  if (state.isSuperAdmin) {
-    const [entreprises, utilisateurs] = await Promise.all([
-      safeGetDocs(collection(db, "entreprises"), "entreprises"),
-      safeGetDocs(collection(db, "utilisateurs"), "utilisateurs")
-    ]);
-    state.data.entreprises = entreprises || [];
-    state.data.utilisateurs = utilisateurs || [];
-    return;
+  if (state.isSuper) {
+    const [entreprises, utilisateurs] = await Promise.all([getList(collection(db, "entreprises"), "entreprises"), getList(collection(db, "utilisateurs"), "utilisateurs")]);
+    state.data.entreprises = entreprises; state.data.utilisateurs = utilisateurs; return;
   }
-
   const cid = state.company.id;
-  const [uSnap, departements, clients, produits, commandes, factures, encaissements, journal, activites] =
-    await Promise.all([
-      getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", cid))),
-      loadSub(cid, "departements"),
-      loadSub(cid, "clients"),
-      loadSub(cid, "produits"),
-      loadSub(cid, "commandes"),
-      loadSub(cid, "factures"),
-      loadSub(cid, "encaissements"),
-      loadSub(cid, "journal"),
-      loadSub(cid, "activites")
-    ]);
-
-  state.data.utilisateurs = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  state.data.departements = departements || [];
-  state.data.clients = clients || [];
-  state.data.produits = produits || [];
-  state.data.commandes = commandes || [];
-  state.data.factures = factures || [];
-  state.data.encaissements = encaissements || [];
-  state.data.journal = journal || [];
-  state.data.activites = activites || [];
+  const [uSnap, departements, clients, produits, commandes, factures, encaissements, journal, activites] = await Promise.all([
+    getDocs(query(collection(db, "utilisateurs"), where("entrepriseId", "==", cid))),
+    subList(cid, "departements"), subList(cid, "clients"), subList(cid, "produits"),
+    subList(cid, "commandes"), subList(cid, "factures"), subList(cid, "encaissements"),
+    subList(cid, "journal"), subList(cid, "activites")
+  ]);
+  state.data = { utilisateurs: uSnap.docs.map((d) => ({ id: d.id, ...d.data() })), departements, clients, produits, commandes, factures, encaissements, journal, activites };
 }
 
-async function logActivite(cid, departement, texte) {
-  await addDoc(collection(db, "entreprises", cid, "activites"), {
-    departement,
-    texte,
-    auteur: state.profile?.nom || state.user?.email || "Utilisateur",
-    date: new Date().toLocaleString("fr-FR"),
-    createdAt: serverTimestamp()
-  });
+const logAct = (cid, departement, texte) => addDoc(collection(db, "entreprises", cid, "activites"), {
+  departement, texte, auteur: state.profile?.nom || state.user?.email || "Utilisateur", date: new Date().toLocaleString("fr-FR"), createdAt: serverTimestamp()
+});
+
+async function addEntry(cid, piece, libelle, lignes) {
+  const d = lignes.reduce((s, l) => s + Number(l.debit || 0), 0);
+  const c = lignes.reduce((s, l) => s + Number(l.credit || 0), 0);
+  if (d !== c) throw new Error("Écriture déséquilibrée.");
+  await addDoc(collection(db, "entreprises", cid, "journal"), { date: today(), piece, libelle, lignes, totalDebit: d, totalCredit: c, createdAt: serverTimestamp() });
 }
 
-async function addJournal(cid, piece, libelle, lignes) {
-  const debit = lignes.reduce((s, l) => s + Number(l.debit || 0), 0);
-  const credit = lignes.reduce((s, l) => s + Number(l.credit || 0), 0);
-  if (debit !== credit) throw new Error("Écriture SYSCOHADA déséquilibrée.");
-  await addDoc(collection(db, "entreprises", cid, "journal"), {
-    date: today(), piece, libelle, lignes, totalDebit: debit, totalCredit: credit, createdAt: serverTimestamp()
-  });
-}
-
-function buildGrandLivre(journal = []) {
-  const comptes = new Map();
-  for (const r of journal) {
-    for (const l of (r.lignes || [])) {
-      const code = String(l.compte || "");
-      const cur = comptes.get(code) || { compte: code, debit: 0, credit: 0, lignes: [] };
-      const d = Number(l.debit || 0);
-      const c = Number(l.credit || 0);
-      cur.debit += d;
-      cur.credit += c;
-      cur.lignes.push({ date: r.date, piece: r.piece, libelle: r.libelle, debit: d, credit: c });
-      comptes.set(code, cur);
-    }
+function grandLivre(journal = []) {
+  const m = new Map();
+  for (const r of journal) for (const l of (r.lignes || [])) {
+    const cur = m.get(l.compte) || { compte: l.compte, debit: 0, credit: 0 };
+    cur.debit += Number(l.debit || 0); cur.credit += Number(l.credit || 0);
+    m.set(l.compte, cur);
   }
-  return [...comptes.values()].sort((a, b) => a.compte.localeCompare(b.compte));
+  return [...m.values()].sort((a, b) => a.compte.localeCompare(b.compte));
 }
 
-function getNavItems() {
-  if (state.isSuperAdmin) {
-    return [
-      { id: "super_entreprises", label: "Entreprises & Boutiques" },
-      { id: "super_stats", label: "Revenus & Packs" },
-      { id: "parametres", label: "Paramètres compte" }
-    ];
-  }
-
+function navItems() {
+  if (state.isSuper) return [{ id: "super", label: "Entreprises & Boutiques" }, { id: "params", label: "Paramètres" }];
   const role = state.profile?.role;
-  const isBoutique = state.company?.type === "boutique";
-  const pendingMag = (state.data.commandes || []).filter((c) => c.statut === "en_attente_magasin").length;
-  const pendingFac = (state.data.commandes || []).filter((c) => c.statut === "valide_magasin" && !c.factureGeneree).length;
-
-  if (isBoutique) {
-    return [
-      { id: "boutique_dashboard", label: "Dashboard Boutique", badge: pendingMag + pendingFac },
-      { id: "journal", label: "Journal & Grand Livre" },
-      { id: "style_doc", label: "Factures & Bons" },
-      { id: "parametres", label: "Paramètres" }
-    ];
-  }
-
-  if (role === "commercial") {
-    return [
-      { id: "commercial", label: "Dashboard Commercial" },
-      { id: "parametres", label: "Paramètres" }
-    ];
-  }
-  if (role === "magasinier") {
-    return [
-      { id: "magasin", label: "Dashboard Magasin", badge: pendingMag },
-      { id: "parametres", label: "Paramètres" }
-    ];
-  }
-  if (role === "comptable") {
-    return [
-      { id: "comptabilite", label: "Dashboard Comptabilité", badge: pendingFac },
-      { id: "parametres", label: "Paramètres" }
-    ];
-  }
-
+  const pMag = state.data.commandes.filter((c) => c.statut === "en_attente_magasin").length;
+  const pFac = state.data.commandes.filter((c) => c.statut === "valide_magasin" && !c.factureGeneree).length;
+  if (state.company?.type === "boutique") return [
+    { id: "boutique", label: "Tableau de bord", n: pMag + pFac },
+    { id: "compta_livre", label: "Journal & Grand Livre" },
+    { id: "doc_style", label: "Factures & Bons" },
+    { id: "params", label: "Paramètres" }
+  ];
+  if (role === "commercial") return [{ id: "commercial", label: "Commercial" }, { id: "params", label: "Paramètres" }];
+  if (role === "magasinier") return [{ id: "magasin", label: "Magasin", n: pMag }, { id: "params", label: "Paramètres" }];
+  if (role === "comptable") return [{ id: "comptabilite", label: "Comptabilité", n: pFac }, { id: "params", label: "Paramètres" }];
   return [
     { id: "dashboard", label: "Supervision Patron" },
-    { id: "equipe", label: "Départements & Responsables" },
-    { id: "style_doc", label: "Factures & Bons" },
-    { id: "parametres", label: "Paramètres" }
+    { id: "departements", label: "Départements" },
+    { id: "doc_style", label: "Factures & Bons" },
+    { id: "params", label: "Paramètres" }
   ];
 }
 
 function renderShell() {
   const p = state.profile || {};
-  document.getElementById("orgBadge").textContent = state.isSuperAdmin
-    ? "Super Admin"
-    : `${state.company?.nom || "Gestion"} • ${state.company?.type === "boutique" ? "Boutique" : "Entreprise"}`;
-  document.getElementById("userName").textContent = p.nom || state.user?.email || "Utilisateur";
-  document.getElementById("userRole").textContent = state.isSuperAdmin ? "Super Admin" : p.role || "Membre";
-
+  document.getElementById("orgBadge").textContent = state.isSuper ? "Super Admin" : `${state.company?.nom} • ${state.company?.type === "boutique" ? "Boutique" : "Entreprise"}`;
+  document.getElementById("userName").textContent = p.nom || state.user?.email || "";
+  document.getElementById("userRole").textContent = state.isSuper ? "Super Admin" : p.role || "";
   const av = document.getElementById("userAvatar");
-  if (p.photo) { av.src = p.photo; av.classList.remove("hidden"); }
-  else { av.classList.add("hidden"); }
-
-  const nav = document.getElementById("navList");
-  nav.innerHTML = "";
-  for (const it of getNavItems()) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `nav-btn ${state.route === it.id ? "active" : ""}`;
-    btn.innerHTML = `<span>${esc(it.label)}</span>${it.badge ? `<span class="notif">${it.badge}</span>` : ""}`;
-    btn.onclick = () => {
-      state.route = it.id;
-      document.getElementById("sidebar").classList.remove("open");
-      renderShell();
-      renderRoute();
-    };
-    nav.appendChild(btn);
+  if (p.photo) { av.src = p.photo; av.classList.remove("hidden"); } else av.classList.add("hidden");
+  const nav = document.getElementById("navList"); nav.innerHTML = "";
+  for (const it of navItems()) {
+    const b = document.createElement("button"); b.type = "button";
+    b.className = `nav-btn ${state.route === it.id ? "active" : ""}`;
+    b.innerHTML = `<span>${esc(it.label)}</span>${it.n ? `<span class="badge-n">${it.n}</span>` : ""}`;
+    b.onclick = () => { state.route = it.id; document.getElementById("sidebar").classList.remove("open"); renderShell(); renderRoute(); };
+    nav.appendChild(b);
   }
 }
 
 function renderRoute() {
   const el = document.getElementById("content");
-  el.classList.remove("anim-enter");
-  void el.offsetWidth;
-  el.classList.add("anim-enter");
-
-  const titles = {
-    super_entreprises: "Entreprises & Boutiques",
-    super_stats: "Revenus & Packs",
-    dashboard: "Supervision Patron",
-    boutique_dashboard: "Dashboard Boutique",
-    commercial: "Dashboard Commercial",
-    magasin: "Dashboard Magasin",
-    comptabilite: "Dashboard Comptabilité",
-    journal: "Journal & Grand Livre",
-    equipe: "Départements & Responsables",
-    style_doc: "Personnalisation Factures & Bons",
-    parametres: "Paramètres & Connexion"
-  };
+  const titles = { super: "Entreprises & Boutiques", dashboard: "Supervision Patron", departements: "Départements", boutique: "Dashboard Boutique", commercial: "Commercial", magasin: "Magasin", comptabilite: "Comptabilité", compta_livre: "Journal & Grand Livre", doc_style: "Factures & Bons", params: "Paramètres" };
   document.getElementById("pageTitle").textContent = titles[state.route] || "Gestion";
-
-  if (state.route === "super_entreprises") return renderSuperEntreprises(el);
-  if (state.route === "super_stats") return renderSuperStats(el);
-  if (state.route === "dashboard") return renderDashboard(el);
-  if (state.route === "boutique_dashboard") return renderBoutiqueDashboard(el);
-  if (state.route === "commercial") return renderCommercial(el);
-  if (state.route === "magasin") return renderMagasin(el);
-  if (state.route === "comptabilite") return renderComptabilite(el);
-  if (state.route === "journal") return renderJournal(el);
-  if (state.route === "equipe") return renderEquipe(el);
-  if (state.route === "style_doc") return renderStyleDoc(el);
-  if (state.route === "parametres") return renderParametres(el);
+  ({ super: renderSuper, dashboard: renderPatron, departements: renderDepts, boutique: renderBoutique, commercial: renderCommercial, magasin: renderMagasin, comptabilite: renderCompta, compta_livre: renderCompta, doc_style: renderDocStyle, params: renderParams }[state.route] || renderPatron)(el);
 }
 
-function buildSalesChart(factures = []) {
+function salesBars(factures = []) {
   const map = new Map();
-  for (const f of factures) {
-    const d = f.date || today();
-    map.set(d, (map.get(d) || 0) + Number(f.ttc || 0));
-  }
-  const pts = [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
-  if (!pts.length) return `<p style="color:var(--muted);">Aucune vente sur la période.</p>`;
-  const max = Math.max(1, ...pts.map(([, v]) => v));
-  const w = 520, h = 170, pad = 26;
-  const coords = pts.map(([date, val], i) => {
-    const x = pad + (i * (w - pad * 2)) / Math.max(1, pts.length - 1);
-    const y = h - pad - ((val / max) * (h - pad * 2));
-    return { date, val, x, y };
-  });
-  const poly = coords.map((p) => `${p.x},${p.y}`).join(" ");
-  return `
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;">
-      <polyline fill="none" stroke="var(--brand)" stroke-width="3" points="${poly}" />
-      ${coords.map((p) => `
-        <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="var(--brand)" />
-        <text x="${p.x}" y="${h - 6}" text-anchor="middle" font-size="10" fill="#64748b">${esc(p.date.slice(5))}</text>
-      `).join("")}
-    </svg>
-  `;
+  for (const f of factures) map.set(f.date || today(), (map.get(f.date || today()) || 0) + Number(f.ttc || 0));
+  const rows = [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-6);
+  const max = Math.max(1, ...rows.map(([, v]) => v));
+  return rows.length ? rows.map(([d, v]) => `<div class="bar"><span>${esc(d.slice(5))}</span><div class="bar-bg"><div class="bar-fg" style="width:${Math.round(v/max*100)}%"></div></div><strong>${fmt(v)}</strong></div>`).join("") : `<p class="muted">Aucune vente.</p>`;
 }
 
-// SUPER ADMIN
-function renderSuperEntreprises(el) {
-  const list = state.data.entreprises || [];
-  const actifs = list.filter((x) => x.statut !== "bloque").length;
-  const mrr = list.filter((x) => x.statut !== "bloque").reduce((s, x) => s + Number(x.pack || 0), 0);
-
+function renderSuper(el) {
+  const list = state.data.entreprises;
   el.innerHTML = `
-    <div class="kpi-grid">
-      <div class="kpi"><small>Comptes créés</small><strong>${list.length}</strong></div>
-      <div class="kpi"><small>Comptes actifs</small><strong>${actifs}</strong></div>
-      <div class="kpi"><small>Revenu mensuel estimé</small><strong>${fmtFCFA(mrr)}</strong></div>
-    </div>
-
     <div class="card">
-      <div class="card-head"><div class="card-title">Créer une Entreprise ou une Boutique</div></div>
-      <form id="createOrgForm" class="grid-form">
-        <input name="nom" placeholder="Nom de l'entreprise ou boutique" required />
-        <select name="type">
-          <option value="entreprise">Entreprise (départements &amp; flux)</option>
-          <option value="boutique">Boutique (tout-en-un sur 1 dashboard)</option>
-        </select>
-        <select name="pack">
-          <option value="5000">5 000 FCFA / mois</option>
-          <option value="15000">15 000 FCFA / mois</option>
-          <option value="25000">25 000 FCFA / mois</option>
-        </select>
-        <input name="patronNom" placeholder="Nom du Patron / Chef" required />
-        <input name="email" type="email" placeholder="E-mail initial du Patron" required />
+      <div class="card-title" style="margin-bottom:10px;">Créer une Entreprise ou une Boutique</div>
+      <form id="orgForm" class="form-grid">
+        <input name="nom" placeholder="Nom" required />
+        <select name="type"><option value="entreprise">Entreprise (avec départements)</option><option value="boutique">Boutique (tout-en-un)</option></select>
+        <select name="pack"><option value="5000">5 000 FCFA</option><option value="15000">15 000 FCFA</option><option value="25000">25 000 FCFA</option></select>
+        <input name="patron" placeholder="Nom du Patron" required />
+        <input name="email" type="email" placeholder="E-mail initial" required />
         <input name="password" type="password" minlength="6" placeholder="Mot de passe initial" required />
-        <button class="btn btn-primary" type="submit">Créer le compte</button>
+        <button class="btn primary" type="submit">Créer</button>
       </form>
     </div>
-
-    <div class="card">
-      <div class="card-head"><div class="card-title">Comptes clients</div></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Nom</th><th>Type</th><th>Pack</th><th>E-mail</th><th>Statut</th><th>Actions</th></tr></thead>
-          <tbody>
-            ${list.map((c) => `
-              <tr>
-                <td><strong>${esc(c.nom)}</strong></td><td>${esc(c.type)}</td><td>${fmtFCFA(c.pack)}</td><td>${esc(c.email || "")}</td>
-                <td><span class="badge ${c.statut === "bloque" ? "b-err" : "b-ok"}">${c.statut === "bloque" ? "Bloqué" : "Actif"}</span></td>
-                <td>
-                  <button class="btn btn-sm btn-warn" data-toggle-org="${c.id}">${c.statut === "bloque" ? "Réactiver" : "Bloquer"}</button>
-                  <button class="btn btn-sm btn-err" data-del-org="${c.id}">Supprimer</button>
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  document.getElementById("createOrgForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const btn = e.target.querySelector("button");
-    btn.disabled = true;
-    try {
-      const email = normEmail(f.get("email"));
-      const password = String(f.get("password"));
-      const type = String(f.get("type"));
-      const nom = String(f.get("nom")).trim();
-      const uid = await createAuthAccount(email, password);
-
-      const orgRef = await addDoc(collection(db, "entreprises"), {
-        nom, type, pack: Number(f.get("pack")), email, statut: "actif",
-        docStyle: { nom, couleur: "#1d63ed", adresse: "", telephone: "", mentions: "" },
-        createdAt: serverTimestamp()
-      });
-
-      await setDoc(doc(db, "utilisateurs", uid), {
-        nom: String(f.get("patronNom")).trim(), email, role: "patron",
-        departement: type === "boutique" ? "Boutique" : "Direction",
-        entrepriseId: orgRef.id, actif: true, createdAt: serverTimestamp()
-      });
-
-      toast("Compte créé.");
-      await loadAll();
-      renderSuperEntreprises(el);
-    } catch (err) {
-      toast(err?.message || "Erreur création.");
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  el.querySelectorAll("[data-toggle-org]").forEach((btn) => {
-    btn.onclick = async () => {
-      const org = list.find((x) => x.id === btn.dataset.toggleOrg);
-      if (!org) return;
-      await updateDoc(doc(db, "entreprises", org.id), { statut: org.statut === "bloque" ? "actif" : "bloque" });
-      await loadAll();
-      renderSuperEntreprises(el);
-    };
-  });
-
-  el.querySelectorAll("[data-del-org]").forEach((btn) => {
-    btn.onclick = async () => {
-      if (!confirm("Supprimer les données Firestore de ce compte ?")) return;
-      const cid = btn.dataset.delOrg;
-      for (const u of (state.data.utilisateurs || []).filter((x) => x.entrepriseId === cid)) {
-        await deleteDoc(doc(db, "utilisateurs", u.id));
-      }
-      for (const sub of ["departements", "clients", "produits", "commandes", "factures", "encaissements", "journal", "activites"]) {
-        const docs = await loadSub(cid, sub);
-        for (const d of docs) await deleteDoc(doc(db, "entreprises", cid, sub, d.id));
-      }
-      await deleteDoc(doc(db, "entreprises", cid));
-      await loadAll();
-      renderSuperEntreprises(el);
-    };
-  });
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Nom</th><th>Type</th><th>Pack</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
+      ${list.map((c) => `<tr><td><strong>${esc(c.nom)}</strong></td><td>${esc(c.type)}</td><td>${fmt(c.pack)}</td><td><span class="chip ${c.statut === "bloque" ? "err" : "ok"}">${c.statut === "bloque" ? "Bloqué" : "Actif"}</span></td><td><button class="btn sm warn" data-t="${c.id}">${c.statut === "bloque" ? "Activer" : "Bloquer"}</button> <button class="btn sm err" data-d="${c.id}">Suppr.</button></td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  document.getElementById("orgForm").onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const email = norm(f.get("email")); const uid = await createAuth(email, String(f.get("password")));
+    const ref = await addDoc(collection(db, "entreprises"), { nom: String(f.get("nom")).trim(), type: String(f.get("type")), pack: Number(f.get("pack")), email, statut: "actif", docStyle: { nom: String(f.get("nom")).trim(), couleur: "#1d63ed" }, createdAt: serverTimestamp() });
+    await setDoc(doc(db, "utilisateurs", uid), { nom: String(f.get("patron")).trim(), email, role: "patron", entrepriseId: ref.id, actif: true });
+    toast("Compte créé."); await loadAll(); renderSuper(el);
+  };
+  el.querySelectorAll("[data-t]").forEach((b) => b.onclick = async () => { const c = list.find((x) => x.id === b.dataset.t); await updateDoc(doc(db, "entreprises", c.id), { statut: c.statut === "bloque" ? "actif" : "bloque" }); await loadAll(); renderSuper(el); });
+  el.querySelectorAll("[data-d]").forEach((b) => b.onclick = async () => { if (!confirm("Supprimer ?")) return; await deleteDoc(doc(db, "entreprises", b.dataset.d)); await loadAll(); renderSuper(el); });
 }
 
-function renderSuperStats(el) {
-  const list = state.data.entreprises || [];
-  const byPack = ["5000", "15000", "25000"].map((p) => ({
-    label: PACKS[p].label,
-    total: list.filter((x) => String(x.pack) === p && x.statut !== "bloque").reduce((s, x) => s + Number(x.pack || 0), 0)
-  }));
-  const max = Math.max(1, ...byPack.map((x) => x.total));
-  el.innerHTML = `<div class="card"><div class="card-title" style="margin-bottom:12px;">Revenus mensuels par pack</div>${byPack.map((b) => `
-    <div class="bar-row"><span>${esc(b.label)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((b.total / max) * 100)}%"></div></div><strong>${fmtFCFA(b.total)}</strong></div>
-  `).join("")}</div>`;
-}
-
-// SUPERVISION PATRON
-function renderDashboard(el) {
-  const { produits = [], factures = [], activites = [], clients = [], departements = [], utilisateurs = [] } = state.data;
-  const caTTC = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
-  const creances = factures.reduce((s, f) => s + Number(f.reste || 0), 0);
-  const tva = factures.reduce((s, f) => s + Number(f.tva || 0), 0);
-  const stockVal = produits.reduce((s, p) => s + Number(p.qte || 0) * Number(p.prix || 0), 0);
-
-  const qClient = String(state.clientFilter || "").trim().toLowerCase();
-  const topClients = clients
-    .filter((c) => !qClient || String(c.nom || "").toLowerCase().includes(qClient))
-    .map((c) => ({ nom: c.nom, total: factures.filter((f) => f.clientId === c.id).reduce((s, f) => s + Number(f.ttc || 0), 0) }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 6);
-  const maxC = Math.max(1, ...topClients.map((x) => x.total));
-
+function renderPatron(el) {
+  const { factures, produits, clients, departements, activites } = state.data;
+  const ca = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
+  const due = factures.reduce((s, f) => s + Number(f.reste || 0), 0);
+  const stock = produits.reduce((s, p) => s + Number(p.qte || 0) * Number(p.prix || 0), 0);
+  const qC = norm(state.clientFilter);
+  const top = clients.filter((c) => !qC || norm(c.nom).includes(qC)).map((c) => ({ nom: c.nom, v: factures.filter((f) => f.clientId === c.id).reduce((s, f) => s + Number(f.ttc || 0), 0) })).sort((a, b) => b.v - a.v).slice(0, 5);
+  const maxC = Math.max(1, ...top.map((x) => x.v));
   const acts = activites.filter((a) => state.deptFilter === "all" || a.departement === state.deptFilter);
 
   el.innerHTML = `
-    <div class="kpi-grid">
-      <div class="kpi"><small>Ventes TTC</small><strong>${fmtFCFA(caTTC)}</strong></div>
-      <div class="kpi"><small>Créances clients</small><strong>${fmtFCFA(creances)}</strong></div>
-      <div class="kpi"><small>Valeur stock</small><strong>${fmtFCFA(stockVal)}</strong></div>
-      <div class="kpi"><small>TVA (443)</small><strong>${fmtFCFA(tva)}</strong></div>
+    <div class="kpis">
+      <div class="kpi"><small>Ventes TTC</small><strong>${fmt(ca)}</strong></div>
+      <div class="kpi"><small>Créances</small><strong>${fmt(due)}</strong></div>
+      <div class="kpi"><small>Stock</small><strong>${fmt(stock)}</strong></div>
+      <div class="kpi"><small>Départements</small><strong>${departements.length}</strong></div>
     </div>
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">Départements &amp; responsables (${departements.length})</div>
-      <div class="table-wrap"><table><thead><tr><th>Département</th><th>Responsable</th><th>E-mail</th><th>Mouvements</th></tr></thead><tbody>
-        ${departements.map((d) => {
-          const resp = utilisateurs.find((u) => String(u.departement || "").toLowerCase() === String(d.nom || "").toLowerCase());
-          const nb = activites.filter((a) => a.departement === d.nom).length;
-          return `<tr><td><strong>${esc(d.nom)}</strong></td><td>${esc(resp?.nom || "—")}</td><td>${esc(resp?.email || "—")}</td><td><span class="badge b-info">${nb}</span></td></tr>`;
-        }).join("")}
-      </tbody></table></div>
-    </div>
-
-    <div class="charts-grid">
-      <div class="card"><div class="card-title" style="margin-bottom:10px;">Évolution des ventes</div>${buildSalesChart(factures)}</div>
+    <div class="grid-2">
+      <div class="card"><div class="card-title" style="margin-bottom:8px;">Évolution des ventes</div>${salesBars(factures)}</div>
       <div class="card">
-        <div class="card-head">
-          <div class="card-title">Meilleurs clients</div>
-          <input id="filterClient" placeholder="Filtrer client..." value="${esc(state.clientFilter)}" style="max-width:180px;" />
-        </div>
-        ${topClients.length ? topClients.map((c) => `
-          <div class="bar-row"><span>${esc(c.nom)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((c.total / maxC) * 100)}%"></div></div><strong>${fmtFCFA(c.total)}</strong></div>
-        `).join("") : `<p style="color:var(--muted);">Aucun client.</p>`}
+        <div class="card-head"><div class="card-title">Clients</div><input id="fClient" placeholder="Filtrer..." value="${esc(state.clientFilter)}" style="max-width:160px;" /></div>
+        ${top.map((c) => `<div class="bar"><span>${esc(c.nom)}</span><div class="bar-bg"><div class="bar-fg" style="width:${Math.round(c.v/maxC*100)}%"></div></div><strong>${fmt(c.v)}</strong></div>`).join("") || `<p class="muted">Aucun client.</p>`}
       </div>
     </div>
-
     <div class="card">
       <div class="card-head">
         <div class="card-title">Mouvements par département</div>
-        <select id="deptFilter" style="max-width:210px;">
-          <option value="all">Tous les départements</option>
-          ${departements.map((d) => `<option value="${esc(d.nom)}" ${state.deptFilter === d.nom ? "selected" : ""}>${esc(d.nom)}</option>`).join("")}
-        </select>
+        <select id="fDept" style="max-width:200px;"><option value="all">Tous</option>${departements.map((d) => `<option value="${esc(d.nom)}" ${state.deptFilter === d.nom ? "selected" : ""}>${esc(d.nom)}</option>`).join("")}</select>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Département</th><th>Mouvement</th><th>Auteur</th></tr></thead><tbody>
-        ${acts.slice().reverse().slice(0, 25).map((a) => `<tr><td>${esc(a.date || "")}</td><td><span class="badge b-info">${esc(a.departement || "")}</span></td><td>${esc(a.texte || "")}</td><td>${esc(a.auteur || "")}</td></tr>`).join("")}
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Département</th><th>Mouvement</th></tr></thead><tbody>
+        ${acts.slice().reverse().slice(0, 20).map((a) => `<tr><td>${esc(a.date || "")}</td><td><span class="chip info">${esc(a.departement || "")}</span></td><td>${esc(a.texte || "")}</td></tr>`).join("")}
       </tbody></table></div>
-    </div>
-  `;
-
-  el.querySelector("#filterClient")?.addEventListener("input", (e) => { state.clientFilter = e.target.value; renderRoute(); });
-  el.querySelector("#deptFilter")?.addEventListener("change", (e) => { state.deptFilter = e.target.value; renderRoute(); });
+    </div>`;
+  el.querySelector("#fClient")?.addEventListener("input", (e) => { state.clientFilter = e.target.value; renderPatron(el); });
+  el.querySelector("#fDept")?.addEventListener("change", (e) => { state.deptFilter = e.target.value; renderPatron(el); });
 }
 
-// COMMERCIAL
-function renderCommercial(el, embedded = false) {
+function renderDepts(el) {
   const cid = state.company.id;
-  const { clients = [], produits = [], commandes = [] } = state.data;
-  const q = String(state.searchBon || "").trim().toLowerCase();
-  const filtered = commandes.filter((c) => !q || String(c.bonNum || "").toLowerCase().includes(q) || String(c.clientNom || "").toLowerCase().includes(q));
-
-  const html = `
-    <div class="two-col">
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">Nouveau client</div>
-        <form id="clientForm" class="grid-form">
-          <input name="nom" placeholder="Nom du client" required />
-          <input name="telephone" placeholder="Téléphone" />
-          <select name="assujettiTVA"><option value="true">TVA 18% : Oui</option><option value="false">TVA 18% : Non</option></select>
-          <button class="btn btn-primary" type="submit">Ajouter</button>
-        </form>
-      </div>
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">Nouvelle commande → Bon d'enlèvement</div>
-        <form id="cmdForm" class="grid-form">
-          <select name="clientId" required><option value="">Client...</option>${clients.map((c) => `<option value="${c.id}">${esc(c.nom)}</option>`).join("")}</select>
-          <select name="prodId" required><option value="">Produit...</option>${produits.map((p) => `<option value="${p.id}">${esc(p.nom)} (Stock: ${Number(p.qte || 0)})</option>`).join("")}</select>
-          <input name="qte" type="number" min="1" value="1" required />
-          <button class="btn btn-ok" type="submit">Générer BON</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title">Bons d'enlèvement</div>
-        <input id="searchBonCom" placeholder="Rechercher BON-xxxxxx ou client" value="${esc(state.searchBon)}" style="max-width:250px;" />
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th>HT</th><th>Statut</th><th>Action</th></tr></thead><tbody>
-        ${filtered.map((c) => `
-          <tr>
-            <td><strong>${esc(c.bonNum)}</strong></td><td>${esc(c.clientNom)}</td><td>${esc(c.prodNom)}</td>
-            <td>${Number(c.qte || 0)}</td><td>${fmtFCFA(c.ht)}</td>
-            <td><span class="badge ${c.statut === "valide_magasin" ? "b-ok" : "b-warn"}">${esc(c.statut)}</span></td>
-            <td><button class="btn btn-sm btn-outline" data-print-bon="${c.id}">Imprimer BON</button></td>
-          </tr>
-        `).join("")}
-      </tbody></table></div>
-    </div>
-  `;
-  if (embedded) el.innerHTML += html; else el.innerHTML = html;
-
-  el.querySelector("#searchBonCom")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
-
-  el.querySelector("#clientForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    await addDoc(collection(db, "entreprises", cid, "clients"), {
-      nom: String(f.get("nom")).trim(), telephone: String(f.get("telephone") || "").trim(), assujettiTVA: f.get("assujettiTVA") === "true"
-    });
-    await logActivite(cid, "Commercial", `Client ajouté : ${f.get("nom")}`);
-    toast("Client enregistré.");
-    await loadAll(); renderRoute();
-  };
-
-  el.querySelector("#cmdForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const client = clients.find((x) => x.id === f.get("clientId"));
-    const prod = produits.find((x) => x.id === f.get("prodId"));
-    const qte = Number(f.get("qte") || 0);
-    if (!client || !prod || qte <= 0) return;
-    if (Number(prod.qte || 0) < qte) return toast(`Stock insuffisant (${prod.qte} disponible).`);
-    const bonNum = genCode("BON");
-    await addDoc(collection(db, "entreprises", cid, "commandes"), {
-      bonNum, date: today(), clientId: client.id, clientNom: client.nom, assujettiTVA: Boolean(client.assujettiTVA),
-      prodId: prod.id, prodNom: prod.nom, qte, prix: Number(prod.prix || 0), ht: qte * Number(prod.prix || 0),
-      statut: "en_attente_magasin", factureGeneree: false
-    });
-    await logActivite(cid, "Commercial", `Bon ${bonNum} créé (${qte} ${prod.nom})`);
-    toast(`Bon ${bonNum} envoyé au Magasin.`);
-    await loadAll(); renderShell(); renderRoute();
-  };
-
-  el.querySelectorAll("[data-print-bon]").forEach((btn) => {
-    btn.onclick = () => {
-      const c = commandes.find((x) => x.id === btn.dataset.printBon);
-      if (!c) return;
-      const st = state.company?.docStyle || {};
-      printDocument(`
-        <div class="doc-paper">
-          <div class="doc-head">
-            <div><h2>${esc(st.nom || state.company.nom)}</h2><p>${esc(st.adresse || "")} • ${esc(st.telephone || "")}</p></div>
-            <div><strong>BON D'ENLÈVEMENT</strong><br/>${esc(c.bonNum)}</div>
-          </div>
-          <div class="doc-meta">
-            <div><strong>Client :</strong> ${esc(c.clientNom)}</div>
-            <div><strong>Date :</strong> ${esc(c.date)}</div>
-            <div><strong>Statut :</strong> ${esc(c.statut)}</div>
-          </div>
-          <table><thead><tr><th>Article</th><th>Quantité</th><th>Prix unitaire</th><th>Total HT</th></tr></thead>
-          <tbody><tr><td>${esc(c.prodNom)}</td><td>${Number(c.qte)}</td><td>${fmtFCFA(c.prix)}</td><td>${fmtFCFA(c.ht)}</td></tr></tbody></table>
-          <div class="doc-foot">${esc(st.mentions || "Bon valable pour enlèvement après visa du Magasin.")}</div>
-        </div>
-      `);
-    };
-  });
-}
-
-// MAGASIN
-function renderMagasin(el, embedded = false) {
-  const cid = state.company.id;
-  const { produits = [], commandes = [] } = state.data;
-  const q = String(state.searchBon || "").trim().toLowerCase();
-  const pending = commandes.filter((c) => c.statut === "en_attente_magasin" && (!q || String(c.bonNum || "").toLowerCase().includes(q)));
-  const w = state.stockWizard;
-
-  const html = `
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title">Bons à valider (sortie de stock unique)</div>
-        <input id="searchBonMag" placeholder="Rechercher BON-xxxxxx" value="${esc(state.searchBon)}" style="max-width:220px;" />
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th>Stock</th><th>Action</th></tr></thead><tbody>
-        ${pending.length ? pending.map((c) => {
-          const p = produits.find((x) => x.id === c.prodId);
-          return `<tr><td><strong>${esc(c.bonNum)}</strong></td><td>${esc(c.clientNom)}</td><td>${esc(c.prodNom)}</td><td>${Number(c.qte)}</td><td>${Number(p?.qte || 0)}</td><td><button class="btn btn-sm btn-ok" data-val-bon="${c.id}">Valider sortie</button></td></tr>`;
-        }).join("") : `<tr><td colspan="6" style="color:var(--muted);">Aucun bon en attente.</td></tr>`}
-      </tbody></table></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><div class="card-title">Entrée stock de départ / Nouvel stock (Étape ${w.step}/3)</div></div>
-      <div id="wizBox"></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><div class="card-title">Catalogue &amp; stock</div></div>
-      <div class="table-wrap"><table><thead><tr><th>Produit</th><th>Qté</th><th>Prix</th><th>Seuil</th><th>Actions</th></tr></thead><tbody>
-        ${produits.map((p) => `
-          <tr>
-            <td><strong>${esc(p.nom)}</strong></td><td>${Number(p.qte || 0)}</td><td>${fmtFCFA(p.prix)}</td><td>${Number(p.seuil || 5)}</td>
-            <td>
-              <button class="btn btn-sm btn-outline" data-edit-p="${p.id}">Modifier</button>
-              <button class="btn btn-sm btn-err" data-del-p="${p.id}">Supprimer</button>
-            </td>
-          </tr>
-        `).join("")}
-      </tbody></table></div>
-    </div>
-  `;
-  if (embedded) el.innerHTML += html; else el.innerHTML = html;
-
-  el.querySelector("#searchBonMag")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
-
-  el.querySelectorAll("[data-val-bon]").forEach((btn) => {
-    btn.onclick = async () => {
-      const cmd = commandes.find((x) => x.id === btn.dataset.valBon);
-      if (!cmd) return;
-      btn.disabled = true;
-      try {
-        await runTransaction(db, async (tx) => {
-          const cRef = doc(db, "entreprises", cid, "commandes", cmd.id);
-          const pRef = doc(db, "entreprises", cid, "produits", cmd.prodId);
-          const [cSnap, pSnap] = await Promise.all([tx.get(cRef), tx.get(pRef)]);
-          if (!cSnap.exists() || !pSnap.exists()) throw new Error("Introuvable.");
-          if (cSnap.data().statut !== "en_attente_magasin") throw new Error("Déjà validé.");
-          const next = Number(pSnap.data().qte || 0) - Number(cSnap.data().qte || 0);
-          if (next < 0) throw new Error("Stock insuffisant.");
-          tx.update(pRef, { qte: next });
-          tx.update(cRef, { statut: "valide_magasin", valideLe: today() });
-        });
-        await logActivite(cid, "Magasin", `Sortie stock validée : ${cmd.bonNum}`);
-        toast(`Bon ${cmd.bonNum} transmis à la Comptabilité.`);
-        await loadAll(); renderShell(); renderRoute();
-      } catch (err) { toast(err?.message || "Erreur."); btn.disabled = false; }
-    };
-  });
-
-  const wiz = el.querySelector("#wizBox");
-  if (w.step === 1) {
-    wiz.innerHTML = `<div class="grid-form"><input id="wCount" type="number" min="1" max="30" value="${w.count}" placeholder="Nombre de produits" /><button id="wNext1" class="btn btn-primary">Suivant</button></div>`;
-    wiz.querySelector("#wNext1").onclick = () => {
-      w.count = Math.max(1, Math.min(30, Number(wiz.querySelector("#wCount").value || 1)));
-      w.names = Array.from({ length: w.count }, (_, i) => w.names[i] || "");
-      w.step = 2; renderRoute();
-    };
-  } else if (w.step === 2) {
-    wiz.innerHTML = `<div class="grid-form">${w.names.map((n, i) => `<input class="wName" value="${esc(n)}" placeholder="Nom produit ${i + 1}" />`).join("")}</div>
-      <div style="margin-top:10px;display:flex;gap:8px;"><button id="wBack2" class="btn btn-outline">Retour</button><button id="wNext2" class="btn btn-primary">Suivant</button></div>`;
-    wiz.querySelector("#wBack2").onclick = () => { w.step = 1; renderRoute(); };
-    wiz.querySelector("#wNext2").onclick = () => {
-      w.names = [...wiz.querySelectorAll(".wName")].map((inp, i) => inp.value.trim() || `Produit ${i + 1}`);
-      w.items = w.names.map((nom, i) => ({ nom, qte: w.items[i]?.qte ?? 10, prix: w.items[i]?.prix ?? 1000, seuil: w.items[i]?.seuil ?? 5 }));
-      w.step = 3; renderRoute();
-    };
-  } else {
-    wiz.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Produit</th><th>Qté départ</th><th>Prix FCFA</th><th>Seuil</th></tr></thead><tbody>
-      ${w.items.map((it) => `<tr><td>${esc(it.nom)}</td><td><input class="wQte" type="number" min="0" value="${it.qte}" /></td><td><input class="wPrix" type="number" min="0" value="${it.prix}" /></td><td><input class="wSeuil" type="number" min="0" value="${it.seuil}" /></td></tr>`).join("")}
-    </tbody></table></div>
-      <div style="margin-top:10px;display:flex;gap:8px;"><button id="wBack3" class="btn btn-outline">Retour</button><button id="wPreview" class="btn btn-ok">Aperçu &amp; Enregistrer</button></div>`;
-    wiz.querySelector("#wBack3").onclick = () => { w.step = 2; renderRoute(); };
-    wiz.querySelector("#wPreview").onclick = () => {
-      const qtes = [...wiz.querySelectorAll(".wQte")].map((x) => Number(x.value || 0));
-      const prixs = [...wiz.querySelectorAll(".wPrix")].map((x) => Number(x.value || 0));
-      const seuils = [...wiz.querySelectorAll(".wSeuil")].map((x) => Number(x.value || 5));
-      const preview = w.items.map((it, i) => ({ nom: it.nom, qte: qtes[i], prix: prixs[i], seuil: seuils[i] }));
-      openModal(`
-        <h3>Aperçu du stock de départ</h3>
-        <div class="table-wrap" style="margin:12px 0;"><table><thead><tr><th>Produit</th><th>Qté</th><th>Prix</th><th>Seuil</th></tr></thead><tbody>
-          ${preview.map((p) => `<tr><td>${esc(p.nom)}</td><td>${p.qte}</td><td>${fmtFCFA(p.prix)}</td><td>${p.seuil}</td></tr>`).join("")}
-        </tbody></table></div>
-        <div style="display:flex;gap:8px;"><button id="confirmStock" class="btn btn-ok">Enregistrer</button><button id="cancelStock" class="btn btn-outline">Annuler</button></div>
-      `);
-      document.getElementById("cancelStock").onclick = closeModal;
-      document.getElementById("confirmStock").onclick = async () => {
-        for (const p of preview) await addDoc(collection(db, "entreprises", cid, "produits"), p);
-        await logActivite(cid, "Magasin", `Stock de départ enregistré (${preview.length} produits)`);
-        state.stockWizard = { step: 1, count: 3, names: [], items: [] };
-        closeModal(); toast("Stock enregistré."); await loadAll(); renderRoute();
-      };
-    };
-  }
-
-  el.querySelectorAll("[data-edit-p]").forEach((btn) => {
-    btn.onclick = () => {
-      const p = produits.find((x) => x.id === btn.dataset.editP);
-      if (!p) return;
-      openModal(`
-        <h3>Modifier ${esc(p.nom)}</h3>
-        <form id="editPForm" class="grid-form" style="margin-top:12px;">
-          <input name="nom" value="${esc(p.nom)}" required />
-          <input name="qte" type="number" min="0" value="${Number(p.qte || 0)}" required />
-          <input name="prix" type="number" min="0" value="${Number(p.prix || 0)}" required />
-          <input name="seuil" type="number" min="0" value="${Number(p.seuil || 5)}" required />
-          <button class="btn btn-primary" type="submit">Enregistrer</button>
-        </form>
-      `);
-      document.getElementById("editPForm").onsubmit = async (e) => {
-        e.preventDefault();
-        const f = new FormData(e.target);
-        await updateDoc(doc(db, "entreprises", cid, "produits", p.id), {
-          nom: String(f.get("nom")).trim(), qte: Number(f.get("qte") || 0), prix: Number(f.get("prix") || 0), seuil: Number(f.get("seuil") || 5)
-        });
-        await logActivite(cid, "Magasin", `Produit modifié : ${f.get("nom")}`);
-        closeModal(); toast("Produit mis à jour."); await loadAll(); renderRoute();
-      };
-    };
-  });
-
-  el.querySelectorAll("[data-del-p]").forEach((btn) => {
-    btn.onclick = async () => {
-      await deleteDoc(doc(db, "entreprises", cid, "produits", btn.dataset.delP));
-      toast("Produit supprimé."); await loadAll(); renderRoute();
-    };
-  });
-}
-
-// COMPTABILITÉ + GRAND LIVRE
-function renderComptabilite(el, embedded = false) {
-  const cid = state.company.id;
-  const { commandes = [], factures = [], journal = [] } = state.data;
-  const qBon = String(state.searchBon || "").trim().toLowerCase();
-  const qFac = String(state.searchFac || "").trim().toLowerCase();
-
-  const validBons = commandes.filter((c) => c.statut === "valide_magasin" && (!qBon || String(c.bonNum || "").toLowerCase().includes(qBon)));
-  const filteredFacs = factures.filter((f) => !qFac || String(f.facNum || "").toLowerCase().includes(qFac) || String(f.clientNom || "").toLowerCase().includes(qFac));
-  const grandLivre = buildGrandLivre(journal);
-
-  const html = `
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title">Bons validés par le Magasin (générer / refaire facture)</div>
-        <input id="searchBonCompta" placeholder="Rechercher BON-xxxxxx" value="${esc(state.searchBon)}" style="max-width:220px;" />
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>HT</th><th>État</th><th>Actions</th></tr></thead><tbody>
-        ${validBons.length ? validBons.map((b) => `
-          <tr>
-            <td><strong>${esc(b.bonNum)}</strong></td><td>${esc(b.clientNom)}</td><td>${fmtFCFA(b.ht)}</td>
-            <td>${b.factureGeneree ? `<span class="badge b-ok">Facturé</span>` : `<span class="badge b-warn">À facturer</span>`}</td>
-            <td>
-              ${!b.factureGeneree ? `<button class="btn btn-sm btn-primary" data-gen-fac="${b.id}">Générer facture</button>` : `<button class="btn btn-sm btn-outline" data-regen-fac="${b.id}">Refaire facture</button>`}
-            </td>
-          </tr>
-        `).join("") : `<tr><td colspan="5" style="color:var(--muted);">Aucun bon validé.</td></tr>`}
-      </tbody></table></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title">Factures &amp; règlements</div>
-        <input id="searchFacCompta" placeholder="Rechercher FAC-xxxxxx ou client" value="${esc(state.searchFac)}" style="max-width:240px;" />
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Facture</th><th>Client</th><th>TTC</th><th>Reste</th><th>Actions</th></tr></thead><tbody>
-        ${filteredFacs.map((f) => `
-          <tr>
-            <td><strong>${esc(f.facNum)}</strong></td><td>${esc(f.clientNom)}</td><td><strong>${fmtFCFA(f.ttc)}</strong></td><td>${fmtFCFA(f.reste)}</td>
-            <td>
-              <button class="btn btn-sm btn-outline" data-print-fac="${f.id}">Imprimer</button>
-              ${Number(f.reste || 0) > 0 ? `<button class="btn btn-sm btn-ok" data-pay-fac="${f.id}">Régler</button>` : `<span class="badge b-ok">Soldée</span>`}
-            </td>
-          </tr>
-        `).join("")}
-      </tbody></table></div>
-    </div>
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">Journal SYSCOHADA</div>
-      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Montant</th></tr></thead><tbody>
-        ${journal.slice().reverse().map((r) => `<tr><td>${esc(r.date)}</td><td><strong>${esc(r.piece)}</strong></td><td>${esc(r.libelle)}</td><td>${fmtFCFA(r.totalDebit)}</td></tr>`).join("")}
-      </tbody></table></div>
-    </div>
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">Grand Livre SYSCOHADA</div>
-      <div class="table-wrap"><table><thead><tr><th>Compte</th><th>Total Débit</th><th>Total Crédit</th><th>Solde</th></tr></thead><tbody>
-        ${grandLivre.length ? grandLivre.map((g) => {
-          const solde = g.debit - g.credit;
-          const labelSolde = solde >= 0 ? `Débiteur ${fmtFCFA(solde)}` : `Créditeur ${fmtFCFA(Math.abs(solde))}`;
-          return `<tr><td><strong>${esc(g.compte)}</strong></td><td>${fmtFCFA(g.debit)}</td><td>${fmtFCFA(g.credit)}</td><td>${labelSolde}</td></tr>`;
-        }).join("") : `<tr><td colspan="4" style="color:var(--muted);">Aucune écriture comptable.</td></tr>`}
-      </tbody></table></div>
-    </div>
-  `;
-  if (embedded) el.innerHTML += html; else el.innerHTML = html;
-
-  el.querySelector("#searchBonCompta")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
-  el.querySelector("#searchFacCompta")?.addEventListener("input", (e) => { state.searchFac = e.target.value; renderRoute(); });
-
-  async function createInvoiceFromBon(bon, isRedo = false) {
-    const ht = Number(bon.ht || 0);
-    const tva = bon.assujettiTVA ? Math.round(ht * TVA_RATE) : 0;
-    const ttc = ht + tva;
-    const facNum = genCode("FAC");
-    await addDoc(collection(db, "entreprises", cid, "factures"), {
-      facNum, bonNum: bon.bonNum, date: today(), clientId: bon.clientId, clientNom: bon.clientNom,
-      ht, tva, ttc, paye: 0, reste: ttc, redo: isRedo
-    });
-    const lignes = bon.assujettiTVA
-      ? [{ compte: "411", debit: ttc, credit: 0 }, { compte: "701", debit: 0, credit: ht }, { compte: "443", debit: 0, credit: tva }]
-      : [{ compte: "411", debit: ttc, credit: 0 }, { compte: "701", debit: 0, credit: ht }];
-    await addJournal(cid, facNum, `${isRedo ? "Refacturation" : "Facture"} ${facNum} — ${bon.clientNom}`, lignes);
-    await updateDoc(doc(db, "entreprises", cid, "commandes", bon.id), { factureGeneree: true, derniereFacture: facNum });
-    await logActivite(cid, "Comptabilité", `${isRedo ? "Facture refaite" : "Facture générée"} : ${facNum}`);
-    toast(`Facture ${facNum} prête.`);
-    await loadAll(); renderShell(); renderRoute();
-  }
-
-  el.querySelectorAll("[data-gen-fac]").forEach((btn) => {
-    btn.onclick = async () => {
-      const bon = commandes.find((x) => x.id === btn.dataset.genFac);
-      if (!bon || bon.factureGeneree) return;
-      btn.disabled = true;
-      await createInvoiceFromBon(bon, false);
-    };
-  });
-
-  el.querySelectorAll("[data-regen-fac]").forEach((btn) => {
-    btn.onclick = async () => {
-      const bon = commandes.find((x) => x.id === btn.dataset.regenFac);
-      if (!bon || !confirm(`Refaire une facture pour le bon ${bon.bonNum} ?`)) return;
-      btn.disabled = true;
-      await createInvoiceFromBon(bon, true);
-    };
-  });
-
-  el.querySelectorAll("[data-print-fac]").forEach((btn) => {
-    btn.onclick = () => {
-      const f = factures.find((x) => x.id === btn.dataset.printFac);
-      if (!f) return;
-      const st = state.company?.docStyle || {};
-      printDocument(`
-        <div class="doc-paper">
-          <div class="doc-head">
-            <div><h2>${esc(st.nom || state.company.nom)}</h2><p>${esc(st.adresse || "")} • ${esc(st.telephone || "")}</p></div>
-            <div><strong>FACTURE</strong><br/>${esc(f.facNum)}</div>
-          </div>
-          <div class="doc-meta">
-            <div><strong>Client :</strong> ${esc(f.clientNom)}</div>
-            <div><strong>Bon réf. :</strong> ${esc(f.bonNum)}</div>
-            <div><strong>Date :</strong> ${esc(f.date)}</div>
-          </div>
-          <table><thead><tr><th>Désignation</th><th>HT</th><th>TVA</th><th>TTC</th><th>Reste à payer</th></tr></thead>
-          <tbody><tr><td>Livraison ${esc(f.bonNum)}</td><td>${fmtFCFA(f.ht)}</td><td>${fmtFCFA(f.tva)}</td><td><strong>${fmtFCFA(f.ttc)}</strong></td><td>${fmtFCFA(f.reste)}</td></tr></tbody></table>
-          <div class="doc-foot">${esc(st.mentions || "Merci pour votre confiance.")}</div>
-        </div>
-      `);
-    };
-  });
-
-  el.querySelectorAll("[data-pay-fac]").forEach((btn) => {
-    btn.onclick = () => {
-      const f = factures.find((x) => x.id === btn.dataset.payFac);
-      if (!f) return;
-      const max = Number(f.reste || 0);
-      openModal(`
-        <h3>Régler ${esc(f.facNum)} (Reste : ${fmtFCFA(max)})</h3>
-        <form id="payForm" class="grid-form" style="margin-top:12px;">
-          <input name="montant" type="number" min="1" max="${max}" value="${max}" required />
-          <select name="mode">
-            <option value="Espèces">Espèces (571)</option>
-            <option value="Flooz">Flooz (521)</option>
-            <option value="T-Money">T-Money (521)</option>
-            <option value="Virement">Virement (521)</option>
-          </select>
-          <button class="btn btn-ok" type="submit">Encaisser</button>
-        </form>
-      `);
-      document.getElementById("payForm").onsubmit = async (e) => {
-        e.preventDefault();
-        const form = new FormData(e.target);
-        const montant = Math.min(max, Math.max(1, Number(form.get("montant") || 0)));
-        const mode = String(form.get("mode"));
-        const compte = mode === "Espèces" ? "571" : "521";
-        await addDoc(collection(db, "entreprises", cid, "encaissements"), { facNum: f.facNum, clientNom: f.clientNom, mode, montant, date: today() });
-        await updateDoc(doc(db, "entreprises", cid, "factures", f.id), { paye: Number(f.paye || 0) + montant, reste: Math.max(0, max - montant) });
-        await addJournal(cid, `REG-${f.facNum}`, `Règlement ${mode} — ${f.facNum}`, [{ compte, debit: montant, credit: 0 }, { compte: "411", debit: 0, credit: montant }]);
-        await logActivite(cid, "Comptabilité", `Règlement ${fmtFCFA(montant)} (${mode}) sur ${f.facNum}`);
-        closeModal(); toast("Règlement enregistré."); await loadAll(); renderRoute();
-      };
-    };
-  });
-}
-
-function renderBoutiqueDashboard(el) {
-  const { factures = [], produits = [] } = state.data;
-  const caTTC = factures.reduce((s, f) => s + Number(f.ttc || 0), 0);
-  const creances = factures.reduce((s, f) => s + Number(f.reste || 0), 0);
-  const stockVal = produits.reduce((s, p) => s + Number(p.qte || 0) * Number(p.prix || 0), 0);
-  el.innerHTML = `
-    <div class="kpi-grid">
-      <div class="kpi"><small>Ventes TTC</small><strong>${fmtFCFA(caTTC)}</strong></div>
-      <div class="kpi"><small>Créances</small><strong>${fmtFCFA(creances)}</strong></div>
-      <div class="kpi"><small>Valeur stock</small><strong>${fmtFCFA(stockVal)}</strong></div>
-    </div>
-    <div class="card"><div class="card-title" style="margin-bottom:10px;">Évolution des ventes</div>${buildSalesChart(factures)}</div>
-  `;
-  renderCommercial(el, true);
-  renderMagasin(el, true);
-  renderComptabilite(el, true);
-}
-
-function renderJournal(el) { renderComptabilite(el, false); }
-
-// DÉPARTEMENTS & RESPONSABLES (création groupée)
-function renderEquipe(el) {
-  const cid = state.company.id;
-  const { departements = [], utilisateurs = [] } = state.data;
+  const { departements, utilisateurs } = state.data;
   el.innerHTML = `
     <div class="card">
       <div class="card-title" style="margin-bottom:10px;">Créer un département et son responsable</div>
-      <form id="addDeptForm" class="grid-form">
-        <input name="nom" placeholder="Nom du département (ex: Commercial)" required />
-        <select name="role" required>
-          <option value="commercial">Dashboard Commercial</option>
-          <option value="magasinier">Dashboard Magasin</option>
-          <option value="comptable">Dashboard Comptabilité</option>
-        </select>
-        <input name="respNom" placeholder="Nom du responsable" required />
-        <input name="email" type="email" placeholder="E-mail initial (modifiable)" required />
+      <form id="deptForm" class="form-grid">
+        <input name="dept" placeholder="Nom du département" required />
+        <select name="role"><option value="commercial">Commercial</option><option value="magasinier">Magasin</option><option value="comptable">Comptabilité</option></select>
+        <input name="nom" placeholder="Nom du responsable" required />
+        <input name="email" type="email" placeholder="E-mail initial" required />
         <input name="password" type="password" minlength="6" placeholder="Mot de passe initial" required />
-        <button class="btn btn-primary" type="submit">Créer département &amp; compte</button>
+        <button class="btn primary" type="submit">Créer</button>
       </form>
     </div>
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Département</th><th>Responsable</th><th>E-mail</th><th>Rôle</th></tr></thead><tbody>
+      ${departements.map((d) => { const u = utilisateurs.find((x) => x.departement === d.nom); return `<tr><td><strong>${esc(d.nom)}</strong></td><td>${esc(u?.nom || "—")}</td><td>${esc(u?.email || "—")}</td><td>${esc(u?.role || "")}</td></tr>`; }).join("")}
+    </tbody></table></div></div>`;
+  document.getElementById("deptForm").onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const dept = String(f.get("dept")).trim(); const email = norm(f.get("email"));
+    const uid = await createAuth(email, String(f.get("password")));
+    await addDoc(collection(db, "entreprises", cid, "departements"), { nom: dept });
+    await setDoc(doc(db, "utilisateurs", uid), { nom: String(f.get("nom")).trim(), email, role: String(f.get("role")), departement: dept, entrepriseId: cid, actif: true });
+    await logAct(cid, "Direction", `Département ${dept} créé`);
+    toast("Département créé."); await loadAll(); renderDepts(el);
+  };
+}
 
+function renderCommercial(el, add = false) {
+  const cid = state.company.id;
+  const { clients, produits, commandes } = state.data;
+  const q = norm(state.searchBon);
+  const rows = commandes.filter((c) => !q || norm(c.bonNum).includes(q) || norm(c.clientNom).includes(q));
+  const html = `
+    <div class="grid-2">
+      <div class="card"><div class="card-title" style="margin-bottom:8px;">Nouveau client</div>
+        <form id="cForm" class="form-grid"><input name="nom" placeholder="Nom" required /><input name="tel" placeholder="Téléphone" /><select name="tva"><option value="true">TVA 18%</option><option value="false">Sans TVA</option></select><button class="btn primary" type="submit">Ajouter</button></form>
+      </div>
+      <div class="card"><div class="card-title" style="margin-bottom:8px;">Bon d'enlèvement</div>
+        <form id="bForm" class="form-grid">
+          <select name="cid" required><option value="">Client...</option>${clients.map((c) => `<option value="${c.id}">${esc(c.nom)}</option>`).join("")}</select>
+          <select name="pid" required><option value="">Produit...</option>${produits.map((p) => `<option value="${p.id}">${esc(p.nom)} (${p.qte})</option>`).join("")}</select>
+          <input name="qte" type="number" min="1" value="1" required /><button class="btn ok" type="submit">Générer BON</button>
+        </form>
+      </div>
+    </div>
     <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">Départements (${departements.length}) &amp; Responsables (${utilisateurs.length})</div>
-      <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Département</th></tr></thead><tbody>
-        ${utilisateurs.map((u) => `<tr><td>${esc(u.nom)}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.departement || "")}</td></tr>`).join("")}
+      <div class="card-head"><div class="card-title">Bons</div><input id="sBonC" placeholder="Rechercher BON..." value="${esc(state.searchBon)}" style="max-width:220px;" /></div>
+      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th>HT</th><th>État</th><th></th></tr></thead><tbody>
+        ${rows.map((c) => `<tr><td><strong>${esc(c.bonNum)}</strong></td><td>${esc(c.clientNom)}</td><td>${esc(c.prodNom)}</td><td>${c.qte}</td><td>${fmt(c.ht)}</td><td><span class="chip ${c.statut === "valide_magasin" ? "ok" : "warn"}">${esc(c.statut)}</span></td><td><button class="btn sm ghost" data-pb="${c.id}">Imprimer</button></td></tr>`).join("")}
+      </tbody></table></div>
+    </div>`;
+  if (add) el.innerHTML += html; else el.innerHTML = html;
+  el.querySelector("#sBonC")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
+  el.querySelector("#cForm").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); await addDoc(collection(db, "entreprises", cid, "clients"), { nom: String(f.get("nom")).trim(), tel: String(f.get("tel") || ""), assujettiTVA: f.get("tva") === "true" }); await logAct(cid, "Commercial", `Client ${f.get("nom")}`); await loadAll(); renderRoute(); };
+  el.querySelector("#bForm").onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const cl = clients.find((x) => x.id === f.get("cid")); const pr = produits.find((x) => x.id === f.get("pid")); const qte = Number(f.get("qte") || 0);
+    if (!cl || !pr || qte <= 0) return; if (Number(pr.qte || 0) < qte) return toast("Stock insuffisant.");
+    const bonNum = code("BON");
+    await addDoc(collection(db, "entreprises", cid, "commandes"), { bonNum, date: today(), clientId: cl.id, clientNom: cl.nom, assujettiTVA: Boolean(cl.assujettiTVA), prodId: pr.id, prodNom: pr.nom, qte, prix: Number(pr.prix || 0), ht: qte * Number(pr.prix || 0), statut: "en_attente_magasin", factureGeneree: false });
+    await logAct(cid, "Commercial", `Bon ${bonNum}`); toast(`${bonNum} envoyé au Magasin.`); await loadAll(); renderShell(); renderRoute();
+  };
+  el.querySelectorAll("[data-pb]").forEach((b) => b.onclick = () => { const c = commandes.find((x) => x.id === b.dataset.pb); const st = state.company.docStyle || {}; printDoc(`<div class="doc"><div class="doc-head"><div><h2>${esc(st.nom || state.company.nom)}</h2><small>${esc(st.adresse || "")}</small></div><div><strong>${esc(c.bonNum)}</strong><br/>${esc(c.date)}</div></div><p>Client : <strong>${esc(c.clientNom)}</strong></p><p>${esc(c.prodNom)} × ${c.qte} = <strong>${fmt(c.ht)}</strong></p><div class="doc-foot">${esc(st.mentions || "")}</div></div>`); });
+}
+
+function renderMagasin(el, add = false) {
+  const cid = state.company.id;
+  const { produits, commandes } = state.data;
+  const q = norm(state.searchBon);
+  const pending = commandes.filter((c) => c.statut === "en_attente_magasin" && (!q || norm(c.bonNum).includes(q)));
+  const w = state.wiz;
+  const html = `
+    <div class="card">
+      <div class="card-head"><div class="card-title">Sorties de stock à valider</div><input id="sBonM" placeholder="Rechercher BON..." value="${esc(state.searchBon)}" style="max-width:220px;" /></div>
+      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>Produit</th><th>Qté</th><th></th></tr></thead><tbody>
+        ${pending.map((c) => `<tr><td><strong>${esc(c.bonNum)}</strong></td><td>${esc(c.clientNom)}</td><td>${esc(c.prodNom)}</td><td>${c.qte}</td><td><button class="btn sm ok" data-v="${c.id}">Valider</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Aucun bon.</td></tr>`}
       </tbody></table></div>
     </div>
-  `;
-
-  document.getElementById("addDeptForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const btn = e.target.querySelector("button");
-    btn.disabled = true;
-    try {
-      const deptNom = String(f.get("nom")).trim();
-      const respNom = String(f.get("respNom")).trim();
-      const email = normEmail(f.get("email"));
-      const password = String(f.get("password"));
-      const role = String(f.get("role"));
-      const uid = await createAuthAccount(email, password);
-
-      await addDoc(collection(db, "entreprises", cid, "departements"), { nom: deptNom, responsableEmail: email });
-      await setDoc(doc(db, "utilisateurs", uid), {
-        nom: respNom, email, role, departement: deptNom, entrepriseId: cid, actif: true
-      });
-      await logActivite(cid, "Direction", `Département "${deptNom}" créé (${respNom})`);
-      toast("Département et responsable créés.");
-      await loadAll();
-      renderEquipe(el);
-    } catch (err) {
-      toast(err?.message || "Erreur création.");
-    } finally {
-      btn.disabled = false;
-    }
-  };
+    <div class="card"><div class="card-title" style="margin-bottom:8px;">Stock de départ (Étape ${w.step}/3)</div><div id="wiz"></div></div>
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Qté</th><th>Prix</th><th></th></tr></thead><tbody>
+      ${produits.map((p) => `<tr><td><strong>${esc(p.nom)}</strong></td><td>${p.qte}</td><td>${fmt(p.prix)}</td><td><button class="btn sm err" data-dp="${p.id}">Suppr.</button></td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  if (add) el.innerHTML += html; else el.innerHTML = html;
+  el.querySelector("#sBonM")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
+  el.querySelectorAll("[data-v]").forEach((b) => b.onclick = async () => {
+    const cmd = commandes.find((x) => x.id === b.dataset.v);
+    await runTransaction(db, async (tx) => {
+      const cRef = doc(db, "entreprises", cid, "commandes", cmd.id); const pRef = doc(db, "entreprises", cid, "produits", cmd.prodId);
+      const [cS, pS] = await Promise.all([tx.get(cRef), tx.get(pRef)]);
+      if (cS.data().statut !== "en_attente_magasin") throw new Error("Déjà validé.");
+      const next = Number(pS.data().qte || 0) - Number(cS.data().qte || 0);
+      if (next < 0) throw new Error("Stock insuffisant.");
+      tx.update(pRef, { qte: next }); tx.update(cRef, { statut: "valide_magasin", valideLe: today() });
+    });
+    await logAct(cid, "Magasin", `Validé ${cmd.bonNum}`); toast("Stock mis à jour."); await loadAll(); renderShell(); renderRoute();
+  });
+  const wiz = el.querySelector("#wiz");
+  if (w.step === 1) { wiz.innerHTML = `<div class="form-grid"><input id="wc" type="number" min="1" max="30" value="${w.count}" /><button id="wn1" class="btn primary">Suivant</button></div>`; wiz.querySelector("#wn1").onclick = () => { w.count = Math.max(1, Number(wiz.querySelector("#wc").value || 1)); w.names = Array.from({ length: w.count }, (_, i) => w.names[i] || ""); w.step = 2; renderRoute(); }; }
+  else if (w.step === 2) { wiz.innerHTML = `<div class="form-grid">${w.names.map((n, i) => `<input class="wn" value="${esc(n)}" placeholder="Produit ${i+1}" />`).join("")}</div><div class="row mt-8"><button id="wb2" class="btn ghost">Retour</button><button id="wn2" class="btn primary">Suivant</button></div>`; wiz.querySelector("#wb2").onclick = () => { w.step = 1; renderRoute(); }; wiz.querySelector("#wn2").onclick = () => { w.names = [...wiz.querySelectorAll(".wn")].map((x, i) => x.value.trim() || `Produit ${i+1}`); w.items = w.names.map((nom, i) => ({ nom, qte: w.items[i]?.qte ?? 10, prix: w.items[i]?.prix ?? 1000 })); w.step = 3; renderRoute(); }; }
+  else { wiz.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Produit</th><th>Qté</th><th>Prix</th></tr></thead><tbody>${w.items.map((it) => `<tr><td>${esc(it.nom)}</td><td><input class="wq" type="number" min="0" value="${it.qte}" /></td><td><input class="wp" type="number" min="0" value="${it.prix}" /></td></tr>`).join("")}</tbody></table></div><div class="row mt-8"><button id="wb3" class="btn ghost">Retour</button><button id="ws" class="btn ok">Enregistrer</button></div>`; wiz.querySelector("#wb3").onclick = () => { w.step = 2; renderRoute(); }; wiz.querySelector("#ws").onclick = async () => { const qs = [...wiz.querySelectorAll(".wq")]; const ps = [...wiz.querySelectorAll(".wp")]; for (let i = 0; i < w.items.length; i++) await addDoc(collection(db, "entreprises", cid, "produits"), { nom: w.items[i].nom, qte: Number(qs[i].value || 0), prix: Number(ps[i].value || 0), seuil: 5 }); await logAct(cid, "Magasin", `Stock départ (${w.items.length})`); state.wiz = { step: 1, count: 3, names: [], items: [] }; toast("Stock enregistré."); await loadAll(); renderRoute(); }; }
+  el.querySelectorAll("[data-dp]").forEach((b) => b.onclick = async () => { await deleteDoc(doc(db, "entreprises", cid, "produits", b.dataset.dp)); await loadAll(); renderRoute(); });
 }
 
-function renderStyleDoc(el) {
+function renderCompta(el, add = false) {
   const cid = state.company.id;
-  const st = state.company.docStyle || {};
-  el.innerHTML = `
+  const { commandes, factures, journal } = state.data;
+  const qB = norm(state.searchBon); const qF = norm(state.searchFac);
+  const bons = commandes.filter((c) => c.statut === "valide_magasin" && (!qB || norm(c.bonNum).includes(qB)));
+  const facs = factures.filter((f) => !qF || norm(f.facNum).includes(qF) || norm(f.clientNom).includes(qF));
+  const gl = grandLivre(journal);
+  const html = `
     <div class="card">
-      <div class="card-title" style="margin-bottom:12px;">Personnalisation des factures et bons</div>
-      <form id="styleForm" class="grid-form">
-        <input name="nom" value="${esc(st.nom || state.company.nom)}" placeholder="Nom commercial" />
-        <input name="telephone" value="${esc(st.telephone || "")}" placeholder="Téléphone" />
-        <input name="adresse" value="${esc(st.adresse || "")}" placeholder="Adresse (ex: Lomé, Togo)" />
-        <input name="couleur" type="color" value="${esc(st.couleur || "#1d63ed")}" />
-        <textarea name="mentions" placeholder="Mentions légales / pied de page">${esc(st.mentions || "")}</textarea>
-        <button class="btn btn-primary" type="submit">Enregistrer</button>
-      </form>
+      <div class="card-head"><div class="card-title">Bons validés à facturer</div><input id="sBonK" placeholder="BON..." value="${esc(state.searchBon)}" style="max-width:200px;" /></div>
+      <div class="table-wrap"><table><thead><tr><th>Bon</th><th>Client</th><th>HT</th><th></th></tr></thead><tbody>
+        ${bons.map((b) => `<tr><td><strong>${esc(b.bonNum)}</strong></td><td>${esc(b.clientNom)}</td><td>${fmt(b.ht)}</td><td><button class="btn sm primary" data-gf="${b.id}">${b.factureGeneree ? "Refaire facture" : "Facturer"}</button></td></tr>`).join("")}
+      </tbody></table></div>
     </div>
-  `;
-  document.getElementById("styleForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const docStyle = {
-      nom: String(f.get("nom")).trim(), telephone: String(f.get("telephone")).trim(),
-      adresse: String(f.get("adresse")).trim(), couleur: String(f.get("couleur") || "#1d63ed"),
-      mentions: String(f.get("mentions")).trim()
-    };
-    await updateDoc(doc(db, "entreprises", cid), { docStyle });
-    state.company.docStyle = docStyle;
-    applyThemeColor(state.profile?.themeColor || docStyle.couleur);
-    toast("Modèle enregistré.");
-  };
+    <div class="card">
+      <div class="card-head"><div class="card-title">Factures</div><input id="sFacK" placeholder="FAC-..." value="${esc(state.searchFac)}" style="max-width:200px;" /></div>
+      <div class="table-wrap"><table><thead><tr><th>Facture</th><th>Client</th><th>TTC</th><th>Reste</th><th></th></tr></thead><tbody>
+        ${facs.map((f) => `<tr><td><strong>${esc(f.facNum)}</strong></td><td>${esc(f.clientNom)}</td><td>${fmt(f.ttc)}</td><td>${fmt(f.reste)}</td><td><button class="btn sm ghost" data-pf="${f.id}">Imprimer</button> ${Number(f.reste) > 0 ? `<button class="btn sm ok" data-pay="${f.id}">Régler</button>` : `<span class="chip ok">Soldée</span>`}</td></tr>`).join("")}
+      </tbody></table></div>
+    </div>
+    <div class="grid-2">
+      <div class="card"><div class="card-title" style="margin-bottom:8px;">Journal SYSCOHADA</div><div class="table-wrap"><table><thead><tr><th>Pièce</th><th>Libellé</th><th>Montant</th></tr></thead><tbody>${journal.slice().reverse().map((r) => `<tr><td>${esc(r.piece)}</td><td>${esc(r.libelle)}</td><td>${fmt(r.totalDebit)}</td></tr>`).join("")}</tbody></table></div></div>
+      <div class="card"><div class="card-title" style="margin-bottom:8px;">Grand Livre</div><div class="table-wrap"><table><thead><tr><th>Compte</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>${gl.map((g) => `<tr><td><strong>${esc(g.compte)}</strong></td><td>${fmt(g.debit)}</td><td>${fmt(g.credit)}</td></tr>`).join("")}</tbody></table></div></div>
+    </div>`;
+  if (add) el.innerHTML += html; else el.innerHTML = html;
+  el.querySelector("#sBonK")?.addEventListener("input", (e) => { state.searchBon = e.target.value; renderRoute(); });
+  el.querySelector("#sFacK")?.addEventListener("input", (e) => { state.searchFac = e.target.value; renderRoute(); });
+  el.querySelectorAll("[data-gf]").forEach((b) => b.onclick = async () => {
+    const bon = commandes.find((x) => x.id === b.dataset.gf); const ht = Number(bon.ht || 0); const tva = bon.assujettiTVA ? Math.round(ht * TVA_RATE) : 0; const ttc = ht + tva; const facNum = code("FAC");
+    await addDoc(collection(db, "entreprises", cid, "factures"), { facNum, bonNum: bon.bonNum, date: today(), clientId: bon.clientId, clientNom: bon.clientNom, ht, tva, ttc, paye: 0, reste: ttc });
+    await addEntry(cid, facNum, `${facNum} — ${bon.clientNom}`, bon.assujettiTVA ? [{ compte: "411", debit: ttc, credit: 0 }, { compte: "701", debit: 0, credit: ht }, { compte: "443", debit: 0, credit: tva }] : [{ compte: "411", debit: ttc, credit: 0 }, { compte: "701", debit: 0, credit: ht }]);
+    await updateDoc(doc(db, "entreprises", cid, "commandes", bon.id), { factureGeneree: true });
+    await logAct(cid, "Comptabilité", `Facture ${facNum}`); toast(`${facNum} générée.`); await loadAll(); renderShell(); renderRoute();
+  });
+  el.querySelectorAll("[data-pf]").forEach((b) => b.onclick = () => { const f = factures.find((x) => x.id === b.dataset.pf); const st = state.company.docStyle || {}; printDoc(`<div class="doc"><div class="doc-head"><div><h2>${esc(st.nom || state.company.nom)}</h2><small>${esc(st.adresse || "")}</small></div><div><strong>${esc(f.facNum)}</strong><br/>${esc(f.date)}</div></div><p>Client : <strong>${esc(f.clientNom)}</strong> • Bon : ${esc(f.bonNum)}</p><p>TTC : <strong>${fmt(f.ttc)}</strong> • Reste : ${fmt(f.reste)}</p><div class="doc-foot">${esc(st.mentions || "")}</div></div>`); });
+  el.querySelectorAll("[data-pay]").forEach((b) => b.onclick = () => {
+    const f = factures.find((x) => x.id === b.dataset.pay); const max = Number(f.reste || 0);
+    openModal(`<h3>Régler ${esc(f.facNum)}</h3><form id="pf" class="form-grid" style="margin-top:10px;"><input name="m" type="number" min="1" max="${max}" value="${max}" required /><select name="mode"><option>Espèces</option><option>Flooz</option><option>T-Money</option><option>Virement</option></select><button class="btn ok" type="submit">Encaisser</button></form>`);
+    document.getElementById("pf").onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); const m = Math.min(max, Number(fd.get("m") || 0)); const mode = String(fd.get("mode")); const cp = mode === "Espèces" ? "571" : "521";
+      await addDoc(collection(db, "entreprises", cid, "encaissements"), { facNum: f.facNum, clientNom: f.clientNom, mode, montant: m, date: today() });
+      await updateDoc(doc(db, "entreprises", cid, "factures", f.id), { paye: Number(f.paye || 0) + m, reste: Math.max(0, max - m) });
+      await addEntry(cid, `REG-${f.facNum}`, `${mode} — ${f.facNum}`, [{ compte: cp, debit: m, credit: 0 }, { compte: "411", debit: 0, credit: m }]);
+      closeModal(); toast("Règlement enregistré."); await loadAll(); renderRoute(); };
+  });
 }
 
-function renderParametres(el) {
+function renderBoutique(el) {
+  const { factures, produits } = state.data;
+  el.innerHTML = `<div class="kpis"><div class="kpi"><small>Ventes TTC</small><strong>${fmt(factures.reduce((s, f) => s + Number(f.ttc || 0), 0))}</strong></div><div class="kpi"><small>Stock</small><strong>${fmt(produits.reduce((s, p) => s + Number(p.qte || 0) * Number(p.prix || 0), 0))}</strong></div></div><div class="card">${salesBars(factures)}</div>`;
+  renderCommercial(el, true); renderMagasin(el, true); renderCompta(el, true);
+}
+
+function renderDocStyle(el) {
+  const cid = state.company.id; const st = state.company.docStyle || {};
+  el.innerHTML = `<div class="card"><form id="sf" class="form-grid"><input name="nom" value="${esc(st.nom || state.company.nom)}" placeholder="En-tête" /><input name="adresse" value="${esc(st.adresse || "")}" placeholder="Adresse" /><input name="couleur" type="color" value="${esc(st.couleur || "#1d63ed")}" /><textarea name="mentions" placeholder="Mentions">${esc(st.mentions || "")}</textarea><button class="btn primary" type="submit">Enregistrer</button></form></div>`;
+  document.getElementById("sf").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); const docStyle = { nom: String(f.get("nom")).trim(), adresse: String(f.get("adresse")).trim(), couleur: String(f.get("couleur") || "#1d63ed"), mentions: String(f.get("mentions")).trim() }; await updateDoc(doc(db, "entreprises", cid), { docStyle }); state.company.docStyle = docStyle; applyColor(docStyle.couleur); toast("Enregistré."); };
+}
+
+function renderParams(el) {
   const p = state.profile || {};
-  el.innerHTML = `
-    <div class="two-col">
-      <div class="card">
-        <div class="card-title" style="margin-bottom:12px;">Interface &amp; profil</div>
-        <form id="profForm" class="grid-form">
-          <input name="nom" value="${esc(p.nom || "")}" placeholder="Nom complet" required />
-          <input name="photo" value="${esc(p.photo || "")}" placeholder="URL photo (optionnel)" />
-          <input name="themeColor" type="color" value="${esc(p.themeColor || "#1d63ed")}" />
-          <button class="btn btn-primary" type="submit">Enregistrer l'interface</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="card-title" style="margin-bottom:12px;">Paramètres de connexion (modifiables)</div>
-        <form id="authForm" class="grid-form">
-          <input name="currentPwd" type="password" placeholder="Mot de passe actuel" required />
-          <input name="newEmail" type="email" value="${esc(state.user?.email || "")}" placeholder="Nouvel e-mail" required />
-          <input name="newPwd" type="password" minlength="6" placeholder="Nouveau mot de passe (optionnel)" />
-          <button class="btn btn-ok" type="submit">Mettre à jour la connexion</button>
-        </form>
-      </div>
-    </div>
-  `;
-
-  document.getElementById("profForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const nom = String(f.get("nom")).trim();
-    const photo = String(f.get("photo") || "").trim();
-    const themeColor = String(f.get("themeColor") || "#1d63ed");
-    await updateDoc(doc(db, "utilisateurs", state.user.uid), { nom, photo, themeColor });
-    state.profile = { ...state.profile, nom, photo, themeColor };
-    applyThemeColor(themeColor);
-    renderShell();
-    toast("Interface mise à jour.");
-  };
-
-  document.getElementById("authForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const currentPwd = String(f.get("currentPwd"));
-    const newEmail = normEmail(f.get("newEmail"));
-    const newPwd = String(f.get("newPwd") || "");
-    try {
-      const cred = EmailAuthProvider.credential(state.user.email, currentPwd);
-      await reauthenticateWithCredential(state.user, cred);
-      if (newEmail && newEmail !== normEmail(state.user.email)) {
-        await updateEmail(state.user, newEmail);
-        await updateDoc(doc(db, "utilisateurs", state.user.uid), { email: newEmail });
-      }
-      if (newPwd.length >= 6) await updatePassword(state.user, newPwd);
-      toast("Paramètres de connexion mis à jour.");
-      e.target.reset();
-    } catch (err) {
-      toast(err?.message || "Vérifiez votre mot de passe actuel.");
-    }
-  };
+  el.innerHTML = `<div class="grid-2">
+    <div class="card"><div class="card-title" style="margin-bottom:8px;">Profil &amp; couleur</div><form id="prf" class="form-grid"><input name="nom" value="${esc(p.nom || "")}" required /><input name="photo" value="${esc(p.photo || "")}" placeholder="URL photo" /><input name="themeColor" type="color" value="${esc(p.themeColor || "#1d63ed")}" /><button class="btn primary" type="submit">Enregistrer</button></form></div>
+    <div class="card"><div class="card-title" style="margin-bottom:8px;">Connexion modifiable</div><form id="af" class="form-grid"><input name="cur" type="password" placeholder="Mot de passe actuel" required /><input name="email" type="email" value="${esc(state.user.email)}" required /><input name="pwd" type="password" minlength="6" placeholder="Nouveau mot de passe" /><button class="btn ok" type="submit">Mettre à jour</button></form></div>
+  </div>`;
+  document.getElementById("prf").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); const patch = { nom: String(f.get("nom")).trim(), photo: String(f.get("photo") || "").trim(), themeColor: String(f.get("themeColor") || "#1d63ed") }; await updateDoc(doc(db, "utilisateurs", state.user.uid), patch); state.profile = { ...state.profile, ...patch }; applyColor(patch.themeColor); renderShell(); toast("Profil mis à jour."); };
+  document.getElementById("af").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); try { await reauthenticateWithCredential(state.user, EmailAuthProvider.credential(state.user.email, String(f.get("cur")))); const em = norm(f.get("email")); if (em !== norm(state.user.email)) { await updateEmail(state.user, em); await updateDoc(doc(db, "utilisateurs", state.user.uid), { email: em }); } if (String(f.get("pwd")).length >= 6) await updatePassword(state.user, String(f.get("pwd"))); toast("Connexion mise à jour."); e.target.reset(); } catch (err) { toast(err?.message || "Erreur."); } };
 }
