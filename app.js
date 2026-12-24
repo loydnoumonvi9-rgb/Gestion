@@ -13,12 +13,17 @@ const boutique=()=>entreprise.type=='boutique';
 const peut=(...r)=>(boutique()&&profil.role=='patron')||r.includes(profil.role);
 async function activite(t){await addDoc(col("activites"),{texte:t,par:profil.nom,role:profil.role,departement:profil.departement,createdAt:serverTimestamp()})}
 
-function login(){$("app").innerHTML=`<div class="loginWrap">
+function login(msg=""){$("app").innerHTML=`<div class="loginWrap">
 <div class="loginTxt"><h1>Gestion</h1><p>Commercial, Magasin et Comptabilité connectés. Un bon validé, tout le reste se fait automatiquement.</p></div>
 <div class="card"><div class="logo">Gestion</div><p>Connecte-toi à ton espace</p>
+${msg?`<p style="background:#f8d7da;color:#842029;padding:10px;border-radius:10px">${msg}</p>`:''}
 <input id="email" placeholder="Email"><input id="pass" type="password" placeholder="Mot de passe">
 <button id="b">Se connecter</button><p style="font-size:12px;color:#888">Entreprise • Boutique • Départements</p></div></div>`;
-$("b").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value)}catch(e){alert(e.message)}}}
+$("b").onclick=async()=>{
+ $("b").textContent="Connexion en cours...";
+ try{await signInWithEmailAndPassword(auth,$("email").value.trim().toLowerCase(),$("pass").value)}
+ catch(e){login("Connexion refusée : "+e.code)}
+}}
 
 async function creerCompte(email,pass){
  const a2=initializeApp(firebaseConfig,"c"+Date.now()),au2=getAuth(a2);
@@ -38,7 +43,6 @@ async function creerCompte(email,pass){
  }
 }
 
-/* SUPPRESSION TOTALE : DONNÉES + EMAILS + MOTS DE PASSE */
 async function supprimerEntreprise(id,nom){
  if(!confirm("Supprimer définitivement "+nom+" ?\nDonnées, utilisateurs, emails et mots de passe seront effacés."))return;
  if(prompt("Pour confirmer, écris SUPPRIMER")!=="SUPPRIMER")return alert("Suppression annulée");
@@ -87,10 +91,11 @@ async function superAdmin(){
  <button class="rouge" data-s="${e.id}" data-nom="${e.nom}">Supprimer tout</button></td></tr>`).join("")}</table></main></div>`;
  $("out").onclick=()=>signOut(auth);
  $("creer").onclick=async()=>{try{
-  const uid=await creerCompte($("ep").value.trim(),$("pp").value);
-  const r=await addDoc(collection(db,"entreprises"),{nom:$("nom").value,type:$("type").value,nomPatron:$("np").value,emailPatron:$("ep").value.trim(),patronUid:uid,prix:Number($("prix").value),statut:"active",adresse:"",telephone:"",emailFacture:"",logo:"",mentions:"Merci de votre confiance",createdAt:serverTimestamp()});
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:$("ep").value.trim(),mdp:$("pp").value,role:"patron",departement:"Direction",entrepriseId:r.id,photo:"",couleur:"#0b2a5b"});
-  alert("Créé. Il se connecte et modifie ses paramètres.");superAdmin()}catch(e){alert(e.message)}};
+  const email=$("ep").value.trim().toLowerCase();
+  const uid=await creerCompte(email,$("pp").value);
+  const r=await addDoc(collection(db,"entreprises"),{nom:$("nom").value,type:$("type").value,nomPatron:$("np").value,emailPatron:email,patronUid:uid,prix:Number($("prix").value),statut:"active",adresse:"",telephone:"",emailFacture:"",logo:"",mentions:"Merci de votre confiance",createdAt:serverTimestamp()});
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("np").value,email:email,mdp:$("pp").value,role:"patron",departement:"Direction",entrepriseId:r.id,photo:"",couleur:"#0b2a5b"});
+  alert("Créé. Il peut se connecter avec "+email);superAdmin()}catch(e){alert(e.message)}};
  document.querySelectorAll("[data-b]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.b),{statut:"bloquee"});superAdmin()});
  document.querySelectorAll("[data-a]").forEach(x=>x.onclick=async()=>{await updateDoc(doc(db,"entreprises",x.dataset.a),{statut:"active"});superAdmin()});
  document.querySelectorAll("[data-s]").forEach(x=>x.onclick=()=>supprimerEntreprise(x.dataset.s,x.dataset.nom));
@@ -147,7 +152,6 @@ async function ecran(){
  const bons=D.commandes.filter(x=>!recherche||(x.numero||'').toLowerCase().includes(recherche.toLowerCase())||x.clientNom.toLowerCase().includes(recherche.toLowerCase()));
  const factures=D.factures.filter(f=>!recherche||f.numero.toLowerCase().includes(recherche.toLowerCase())||f.clientNom.toLowerCase().includes(recherche.toLowerCase()));
  let c="";
-
  if(vue=='dashboard'){
   const max=Math.max(1,...D.factures.map(f=>Number(f.ttc||0)));
   const bonsClients=[...D.clients].sort((a,b)=>Number(b.totalAchats||0)-Number(a.totalAchats||0)).slice(0,5);
@@ -230,7 +234,6 @@ async function ecran(){
   <input id="fLogo" value="${entreprise.logo||''}" placeholder="Lien du logo">
   <input id="fMentions" value="${entreprise.mentions||''}" placeholder="Mentions en bas de facture">
   <button id="saveFacture">Enregistrer la personnalisation</button></div>`:''}`;
-
  $("app").innerHTML=`<div class="layout"><aside class="side" style="background:${profil.couleur||'#0b2a5b'}">
  ${profil.photo?`<img src="${profil.photo}">`:''}<h2>Gestion</h2>
  <p>${entreprise.nom} (${entreprise.type||'entreprise'})<br>${profil.nom} • ${profil.role}</p>
@@ -252,8 +255,9 @@ function brancher(){
   await activite("Département créé : "+$("nomDep").value);ecran()};
  if($("creerEmp"))$("creerEmp").onclick=async()=>{try{
   if(!D.departements.length)return alert("Crée d'abord un département");
-  const uid=await creerCompte($("emailEmp").value.trim(),$("passEmp").value);
-  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:$("emailEmp").value.trim(),mdp:$("passEmp").value,role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,photo:"",couleur:"#0b2a5b"});
+  const email=$("emailEmp").value.trim().toLowerCase();
+  const uid=await creerCompte(email,$("passEmp").value);
+  await setDoc(doc(db,"utilisateurs",uid),{nom:$("nomEmp").value,email:email,mdp:$("passEmp").value,role:$("roleEmp").value,departement:$("depEmp").value,entrepriseId:profil.entrepriseId,photo:"",couleur:"#0b2a5b"});
   await activite("Responsable créé : "+$("nomEmp").value);alert("Créé, il pourra modifier ses paramètres");ecran()}catch(e){alert(e.message)}};
  if($("creerClient"))$("creerClient").onclick=async()=>{
   if(!$("nomClient").value.trim())return alert("Nom du client obligatoire");
@@ -268,7 +272,6 @@ function brancher(){
   const p=D.produits.find(x=>x.id==b.dataset.mod);
   const nom=prompt("Nom",p.nom),q=prompt("Quantité",p.quantite),pr=prompt("Prix",p.prix);
   if(nom)await updateDoc(ref("produits",p.id),{nom,quantite:Number(q),prix:Number(pr)});ecran()});
-
  if($("nouveauStock"))$("nouveauStock").onclick=()=>{
   $("wiz").innerHTML=`<h3>Étape 1 : combien de produits vends-tu ?</h3>
   <input id="nbProd" type="number" placeholder="Ex : 5"><button id="wiz1">Suivant</button>`;
@@ -298,7 +301,6 @@ function brancher(){
    };
   };
  };
-
  if($("creerCmd"))$("creerCmd").onclick=async()=>{
   const cl=D.clients.find(x=>x.id==$("cmdClient").value),pr=D.produits.find(x=>x.id==$("cmdProd").value),q=Number($("cmdQte").value);
   if(!cl||!pr||q<1)return alert("Client, produit, quantité obligatoires");
@@ -308,9 +310,7 @@ function brancher(){
   await activite("Bon "+numero+" créé pour "+cl.nom+" "+F(q*pr.prix));
   imprimerBon({id:r.id,numero,clientNom:cl.nom,produitNom:pr.nom,quantite:q,prix:pr.prix,montant:q*pr.prix,commercial:profil.nom,statut:"en_attente_magasin"});
   alert("Bon "+numero+" envoyé au Magasin");ecran()};
-
  document.querySelectorAll("[data-bon]").forEach(b=>b.onclick=()=>imprimerBon(D.commandes.find(x=>x.id==b.dataset.bon)));
-
  document.querySelectorAll("[data-stock]").forEach(b=>b.onclick=async()=>{try{
   const x=D.commandes.find(o=>o.id==b.dataset.stock);
   await runTransaction(db,async t=>{
@@ -322,7 +322,6 @@ function brancher(){
   });
   await activite("Magasin a validé "+x.numero+", envoyé au Comptable");
   alert("Validé, le Comptable reçoit le bon");ecran()}catch(e){alert(e)}});
-
  document.querySelectorAll("[data-facture]").forEach(b=>b.onclick=async()=>{try{
   const x=D.commandes.find(o=>o.id==b.dataset.facture);
   if(D.factures.some(f=>f.commandeId==x.id))return alert("Ce bon est déjà facturé");
@@ -342,7 +341,6 @@ function brancher(){
   if(tva)await addDoc(col("journal"),{compte:"443",libelle:"TVA 18% "+numero,debit:0,credit:tva,createdAt:serverTimestamp()});
   await activite("Facture "+numero+" générée "+F(ttc));
   imprimerFacture(f);alert("Facture générée, compta automatique faite");ecran()}catch(e){alert(e)}});
-
  document.querySelectorAll("[data-print]").forEach(b=>b.onclick=()=>imprimerFacture(D.factures.find(f=>f.id==b.dataset.print)));
  document.querySelectorAll("[data-regler]").forEach(b=>b.onclick=async()=>{
   const f=D.factures.find(x=>x.id==b.dataset.regler);
@@ -357,7 +355,6 @@ function brancher(){
   await addDoc(col("journal"),{compte:"411",libelle:"Paiement client "+f.clientNom,debit:0,credit:m,createdAt:serverTimestamp()});
   await activite("Facture "+f.numero+" réglée "+F(m));
   alert("Règlement enregistré, compta automatique faite");ecran()});
-
  if($("saveProfil"))$("saveProfil").onclick=async()=>{try{
   profil.nom=$("pNom").value;profil.photo=$("pPhoto").value;profil.couleur=$("pCouleur").value;
   await updateDoc(doc(db,"utilisateurs",auth.currentUser.uid),{nom:profil.nom,photo:profil.photo,couleur:profil.couleur});
@@ -375,10 +372,25 @@ function brancher(){
 onAuthStateChanged(auth,async user=>{
  if(!user)return login();
  if(user.uid===ADMIN)return superAdmin();
- const p=await getDoc(doc(db,"utilisateurs",user.uid));
- if(!p.exists()){await signOut(auth);return alert("Profil introuvable ou entreprise supprimée")}
- profil=p.data();
- const e=await getDoc(doc(db,"entreprises",profil.entrepriseId));
- if(!e.exists()||e.data().statut!='active'){await signOut(auth);return alert("Compte bloqué ou supprimé")}
- entreprise={id:e.id,...e.data()};vue='dashboard';ecran();
+ try{
+  const p=await getDoc(doc(db,"utilisateurs",user.uid));
+  if(!p.exists()){
+   await signOut(auth);
+   return login("Ton email existe, mais aucun profil n'est rattaché. L'entreprise a été supprimée ou la création n'est pas allée au bout. Recrée l'entreprise depuis le compte Admin.");
+  }
+  profil=p.data();
+  const e=await getDoc(doc(db,"entreprises",profil.entrepriseId));
+  if(!e.exists()){
+   await signOut(auth);
+   return login("Ton profil existe, mais ton entreprise a été supprimée de la base.");
+  }
+  if(e.data().statut!='active'){
+   await signOut(auth);
+   return login("Ton entreprise est bloquée. Contacte l'administrateur.");
+  }
+  entreprise={id:e.id,...e.data()};vue='dashboard';ecran();
+ }catch(err){
+  await signOut(auth);
+  login("Erreur de lecture dans la base : "+err.code+" - vérifie les Règles Firestore.");
+ }
 });
