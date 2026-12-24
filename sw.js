@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestion-aa07d-network-first-v2';
+const CACHE_NAME = 'gestion-aa07d-network-first-v4';
 const ASSETS = ['./', './index.html', './style.css', './manifest.json'];
 
 self.addEventListener('install', (event) => {
